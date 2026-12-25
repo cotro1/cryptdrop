@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 在 macOS + Xcode 环境下构建 iOS 安装包
-#   bash scripts/build_ios.sh            -> 免签名 IPA（dist/CryptDrop-iOS-<version>-unsigned.ipa）
+#   bash scripts/build_ios.sh            -> 免签名 IPA（release/CryptDrop-<version>/CryptDrop-iOS-<version>-unsigned.ipa）
 #                                           用 Sideloadly / AltStore / Xcode 以 Apple ID 重签后装真机
 #   TEAM_ID=XXXXXXXXXX bash scripts/build_ios.sh signed
-#                                        -> 签名 IPA（dist/CryptDrop-iOS-<version>.ipa），可分发 / TestFlight
+#                                        -> 签名 IPA（release/CryptDrop-<version>/CryptDrop-iOS-<version>.ipa），可分发 / TestFlight
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-unsigned}"
@@ -23,7 +23,8 @@ fi
 
 cd "$ROOT/CryptDrop"
 VERSION="$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)"
-mkdir -p "$ROOT/dist"
+OUTDIR="$ROOT/release/CryptDrop-$VERSION"
+mkdir -p "$OUTDIR"
 
 flutter pub get
 
@@ -43,8 +44,8 @@ if [ "$MODE" = "signed" ]; then
     echo "[X] 未生成签名 IPA，请检查 Xcode 签名配置（Runner target -> Signing & Capabilities）。" >&2
     exit 1
   fi
-  cp "$IPA" "$ROOT/dist/CryptDrop-iOS-${VERSION}.ipa"
-  echo "[OK] $ROOT/dist/CryptDrop-iOS-${VERSION}.ipa"
+  cp "$IPA" "$OUTDIR/CryptDrop-iOS-${VERSION}.ipa"
+  echo "[OK] $OUTDIR/CryptDrop-iOS-${VERSION}.ipa"
   exit 0
 fi
 
@@ -59,7 +60,7 @@ fi
 STAGE="$(mktemp -d)"
 mkdir -p "$STAGE/Payload"
 cp -R "$APP" "$STAGE/Payload/Runner.app"
-OUT="$ROOT/dist/CryptDrop-iOS-${VERSION}-unsigned.ipa"
+OUT="$OUTDIR/CryptDrop-iOS-${VERSION}-unsigned.ipa"
 rm -f "$OUT"
 ( cd "$STAGE" && zip -qry "$OUT" Payload )
 rm -rf "$STAGE"

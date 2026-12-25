@@ -34,16 +34,16 @@ jobs:
         run: bash scripts/build_linux.sh
 
       - name: List outputs
-        run: ls -lh dist/
+        run: ls -lh release/CryptDrop-*/
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux-installers
-          path: dist/*
+          path: release/CryptDrop-*/*
           if-no-files-found: error
 
   ios:
-    runs-on: macos-15-intel
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
 
@@ -63,10 +63,10 @@ jobs:
         run: bash scripts/build_ios.sh
 
       - name: List outputs
-        run: ls -lh dist/
+        run: ls -lh release/CryptDrop-*/
 
       - uses: actions/upload-artifact@v4
         with:
           name: ios-unsigned-ipa
-          path: dist/*.ipa
+          path: release/CryptDrop-*/*.ipa
           if-no-files-found: error

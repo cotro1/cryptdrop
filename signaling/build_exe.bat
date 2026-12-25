@@ -10,7 +10,9 @@ if errorlevel 1 (
     exit /b 1
 )
 
-copy /Y "dist\CryptDrop-SignalingServer.exe" "D:\opencode\send\CryptDrop-SignalingServer.exe"
+set "OUT=%~dp0..\release\CryptDrop-1.1.1"
+if not exist "%OUT%" mkdir "%OUT%"
+copy /Y "dist\CryptDrop-SignalingServer.exe" "%OUT%\CryptDrop-SignalingServer.exe"
 if errorlevel 1 (
     echo Failed to copy executable.
     exit /b 1
@@ -18,9 +20,9 @@ if errorlevel 1 (
 
 echo Building CryptDrop-Server-GUI.exe (graphical control panel)...
 pyinstaller --onefile --windowed --name CryptDrop-Server-GUI --clean --noconfirm server_gui.py
-copy /Y "dist\CryptDrop-Server-GUI.exe" "D:\opencode\send\CryptDrop-Server-GUI.exe" >nul
+copy /Y "dist\CryptDrop-Server-GUI.exe" "%OUT%\CryptDrop-Server-GUI.exe" >nul
 
 echo Done:
-echo   D:\opencode\send\CryptDrop-SignalingServer.exe
-echo   D:\opencode\send\CryptDrop-Server-GUI.exe
+echo   %OUT%\CryptDrop-SignalingServer.exe
+echo   %OUT%\CryptDrop-Server-GUI.exe
 endlocal

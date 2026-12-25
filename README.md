@@ -2,32 +2,56 @@
 
 一套 Flutter 代码覆盖 **Android / iOS / Windows / Linux**，通过公网信令服务器协调 UDP 打洞直连（P2P），打洞失败自动降级为 **只传密文** 的中继通道。服务端与中继永远无法获得密钥或文件明文。
 
-当前版本 **1.1.0**。
+当前版本 **1.1.1**（`pubspec.yaml`: `1.1.1+3`）。
 
-## 交付物（本目录）
+## 程序与安装包（统一存放）
 
-| 文件 | 说明 |
+> **所有程序主体（各平台安装包、可执行文件、信令服务器）统一放在 [`release/CryptDrop-1.1.1/`](release/CryptDrop-1.1.1/)**，源码与脚本只在仓库目录，不再散落在根目录。
+
+`release/CryptDrop-1.1.1/` 内容（另附 `README.md` 与本目录 `SHA256SUMS.txt`）：
+
+| 文件 | 平台 | 说明 |
+| --- | --- | --- |
+| `CryptDrop-Windows-Setup.exe` | Windows x64 | 自解压安装包（解压到 `CryptDrop` 并启动） |
+| `CryptDrop-Windows-x64.zip` | Windows x64 | 便携版（解压即运行 `cryptdrop.exe`） |
+| `CryptDrop-Android-universal.apk` | Android | **推荐**：通用包，含 arm64-v8a / armeabi-v7a / x86_64，真机与 x86_64 模拟器都能装 |
+| `CryptDrop-Android-arm64-v8a.apk` | Android | 分架构包（现代真机，体积更小） |
+| `CryptDrop-Android-armeabi-v7a.apk` | Android | 分架构包（32 位老设备） |
+| `CryptDrop-Android-x86_64.apk` | Android | 分架构包（x86_64 模拟器） |
+| `CryptDrop-iOS-1.1.1-unsigned.ipa` | iOS 12.0+ | **免签名** IPA，需用 Sideloadly / AltStore / 爱思助手 以 Apple ID 重签后安装 |
+| `cryptdrop_1.1.1_amd64.deb` | Linux x64 | Debian/Ubuntu 安装包：`sudo apt install ./cryptdrop_1.1.1_amd64.deb` |
+| `CryptDrop-Linux-x64.AppImage` | Linux x64 | 单文件 AppImage：`chmod +x` 后直接运行 |
+| `CryptDrop-Linux-x64.tar.gz` | Linux x64 | 便携版：解压后运行 `./cryptdrop` |
+| `CryptDrop-Server-GUI.exe` | 服务端（Windows） | 图形化信令服务器控制台（一键启停、房间/设备/流量统计、日志、复制地址） |
+| `CryptDrop-SignalingServer.exe` | 服务端（Windows） | 信令服务器命令行版（可部署在公网 Windows VPS） |
+
+源码与工具目录（根目录）：
+
+| 目录 / 文件 | 说明 |
 | --- | --- |
-| `CryptDrop-Server-GUI.exe` | **图形化信令服务器控制台**（一键启停、实时房间/设备/流量统计、日志、复制地址） |
-| `CryptDrop-SignalingServer.exe` | 信令服务器命令行版（Windows 可执行程序，可部署在公网 VPS） |
-| `CryptDrop-Windows-Setup.exe` | Windows x64 自解压安装包（含 Flutter Release 程序） |
-| `CryptDrop-Windows-x64.zip` | Windows x64 便携版（解压即运行） |
-| `CryptDrop-Android-arm64.apk` | Android arm64-v8a 安装包 |
 | `CryptDrop/` | Flutter 四端共用源码（Android / iOS / Windows / Linux 工程齐全） |
-| `signaling/` | 信令服务器源码、配置示例、README、打包脚本 |
+| `signaling/` | 信令服务器源码、配置示例、README、打包脚本（构建输出到 `release/CryptDrop-<版本>/`） |
 | `scripts/` | 四端一键构建/打包脚本（Windows / Android / iOS / Linux）与图标生成脚本 |
 | `docs/PROTOCOL.md` | 完整加密与传输协议规范 |
+| `.github/workflows/build-installers.yml` | GitHub Actions：云端 Linux + iOS 构建，工件上传到 CI Artifacts（源仓库 `cotro1/cryptdrop`） |
+| `release/CryptDrop-1.1.1/` | 本版本全部程序主体 |
 
-> **各端交付状态（1.1.0）**
+> **各端状态（1.1.1）**
 >
-> | 平台 | 状态 | 产物 / 说明 |
+> | 平台 | 状态 | 产物 / 验证 |
 > | --- | --- | --- |
-> | Windows x64 | ✅ 已出包 | `CryptDrop-Windows-Setup.exe`、`CryptDrop-Windows-x64.zip` |
-> | Android arm64 | ✅ 已出包 | `CryptDrop-Android-arm64.apk`（尚未真机验证） |
-> | iOS | 🟡 工程就绪，需 macOS 构建 | 图标、Info.plist 权限、免签名 IPA / 签名 IPA 脚本已备好，在 macOS 上执行 `bash scripts/build_ios.sh`（签名分发：`TEAM_ID=xxx bash scripts/build_ios.sh signed`） |
-> | Linux x64 | 🟡 工程就绪，需 Linux 构建 | 窗口标题/图标、AppImage 打包已修好，在 Ubuntu/Debian 上执行 `bash scripts/build_linux.sh`，产物在 `dist/` |
+> | Windows x64 | ✅ 已出包 | `CryptDrop-Windows-Setup.exe`、`CryptDrop-Windows-x64.zip`（本机构建，`cryptdrop.exe` 版本资源 1.1.1+3） |
+> | Android | ✅ 已出包 | universal + 3 个分架构 APK（本机构建，release 密钥签名，v1+v2 签名校验通过）。**已在 x86_64 Android 14 模拟器实测**：安装、启动、界面渲染、系统文件选择器均正常；arm64 真机尚未实测 |
+> | Linux x64 | ✅ 已出包 | `.deb` / `.AppImage` / `.tar.gz`（GitHub Actions `ubuntu-22.04` 构建，Flutter 3.27.4；`.deb` 为 xz 压缩，兼容 Debian 11 / Ubuntu 20.04+） |
+> | iOS | ✅ 已出包（免签名） | `CryptDrop-iOS-1.1.1-unsigned.ipa`（GitHub Actions `macos-15-intel` + Xcode 构建）。**未签名**，真机安装需 Apple ID 重签；App Store / TestFlight 分发需 Apple Developer 证书：`TEAM_ID=xxx bash scripts/build_ios.sh signed` |
 >
-> **为什么这台机器上没有 iOS / Linux 包**：iOS 必须在 macOS + Xcode 下编译签名；Flutter Linux 桌面端只能原生编译（需 GTK3 开发环境），不支持从 Windows 交叉编译。本机 Windows 的 WSL 被安全策略列入程序黑名单、且未安装 Docker，因此无法在本机补出这两个平台的包。把 `CryptDrop/` 与 `scripts/` 拷到对应系统执行脚本即可，脚本会先检查环境再给出明确的安装提示。
+> 说明：本机是 Windows，iOS 与 Linux 原生安装包无法本地交叉编译（WSL 被安全策略禁用、无 Docker），因此由 GitHub Actions 的 macOS / Ubuntu runner 云端构建。
+
+### 1.1.1 修复（Android 崩溃）
+
+- **问题**：1.1.0 的 `CryptDrop-Android-arm64.apk` 只包含 arm64-v8a 的 `libflutter.so/libapp.so`，在 x86_64 模拟器（以及 32 位设备）上启动即崩：`UnsatisfiedLinkError: dlopen failed: ".../libflutter.so" is for EM_AARCH64 (183) instead of EM_X86_64 (62)`。
+- **修复**：改为构建**通用 APK**（`flutter build apk --release`，同时含 arm64-v8a / armeabi-v7a / x86_64），并另出 3 个分架构 APK；签名从 debug key 换成独立的 release 密钥（`E://cryptdrop-keys//` 与 `CryptDrop/android/key.properties`，不进仓库）。模拟器实测启动正常、无崩溃日志；文件选择器可正常打开。
+- 版本号统一升到 `1.1.1+3`（Android versionCode=3）。
 
 ## 功能速览
 
@@ -45,10 +69,10 @@
 Windows 本机演示（命令行版）：
 
 ```bat
-CryptDrop-SignalingServer.exe --host 0.0.0.0 --port 8787
+release\CryptDrop-1.1.1\CryptDrop-SignalingServer.exe --host 0.0.0.0 --port 8787
 ```
 
-或者双击 `CryptDrop-Server-GUI.exe` 用图形化控制台启停、看统计。
+或者双击 `release\CryptDrop-1.1.1\CryptDrop-Server-GUI.exe` 用图形化控制台启停、看统计。
 
 Linux VPS 上推荐直接用源码运行（同一份 `signaling/signaling_server.py`）：
 
@@ -86,32 +110,35 @@ python3 signaling/signaling_server.py --host 0.0.0.0 --port 8787
 
 ```bash
 cd CryptDrop
-flutter test                 # 共 15 项
+flutter test                 # 共 17 项
 ```
 
 - `test/widget_test.dart`：X25519 RFC 7748 向量、包编解码与 AAD；
 - `test/hardening_test.dart`：文件名净化（目录穿越 / 保留名 / 控制字符 / 超长）、offer 校验规则、格式化工具；
 - `test/transfer_test.dart`：启动真实信令服务器，三种加密模式 + 空文件 + 分片边界（64000×2+1）的端到端传输与 SHA-256 核对。
 
-转测试需要能找到 `CryptDrop-SignalingServer.exe`：默认按 `../CryptDrop-SignalingServer.exe` 与旧目录 `D:/opencode/send/CryptDrop-SignalingServer.exe` 查找，也可以用环境变量 `CRYPTDROP_SIGNALING_EXE` 指定。
+端到端测试需要能找到 `CryptDrop-SignalingServer.exe`：优先环境变量 `CRYPTDROP_SIGNALING_EXE`，其次 `../release/<版本>/CryptDrop-SignalingServer.exe`（自动取版本号最大的目录），再回退到仓库根旧位置。
 
 ## 构建脚本
 
+所有脚本都会把产物直接输出到 `release/CryptDrop-<版本>/`（版本号取自 `pubspec.yaml`）：
+
 ```bat
-scripts\build_windows.bat     :: 生成 Windows Release + 安装包
-scripts\build_android.bat     :: 生成 Android arm64 APK
+scripts\build_windows.bat     :: Windows Release + 便携 zip + 自解压安装包
+scripts\build_android.bat     :: Android universal APK + arm64-v8a / armeabi-v7a / x86_64 分架构 APK（release 签名并校验）
 ```
 
 ```bash
 # macOS + Xcode
-bash scripts/build_ios.sh              # 免签名 IPA -> dist/CryptDrop-iOS-1.1.0-unsigned.ipa（Sideloadly/AltStore 重签安装）
-TEAM_ID=你的TeamID bash scripts/build_ios.sh signed   # 签名 IPA -> dist/CryptDrop-iOS-1.1.0.ipa（分发/TestFlight）
+bash scripts/build_ios.sh              # 免签名 IPA -> release/CryptDrop-<version>/CryptDrop-iOS-<version>-unsigned.ipa
+TEAM_ID=你的TeamID bash scripts/build_ios.sh signed   # 签名 IPA -> release/CryptDrop-<version>/CryptDrop-iOS-<version>.ipa
 
 # Ubuntu/Debian（需 flutter、clang、cmake、ninja-build、pkg-config、libgtk-3-dev、libblkid-dev、liblzma-dev）
-bash scripts/build_linux.sh            # tar.gz -> dist/；装了 appimagetool 时额外产出 AppImage
+bash scripts/build_linux.sh            # tar.gz + .deb；装了 appimagetool 时额外产出 AppImage
 ```
 
-> 两个脚本都会先自检系统与工具链，环境不对会直接退出并给出安装命令，不会走到一半才报错。图标可用 `python scripts/gen_icon.py` 一次重生成（Android mipmap / Windows ICO / iOS AppIcon / Linux 图标）。
+> iOS / Linux 脚本会先自检系统与工具链，环境不对直接退出并给出安装命令。图标可用 `python scripts/gen_icon.py` 一次重生成（Android mipmap / Windows ICO / iOS AppIcon / Linux 图标）。
+> Windows 本机若 Flutter 误报找不到 Visual Studio 工具链（`reg query` 被策略拦截导致），可直接用 VS 自带 CMake 重建：`"D:/VSBuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe" --build build/windows/x64 --config Release --target INSTALL`，再手动执行 `build_windows.bat` 里的 7z 打包两步。
 
 ## 源码结构
 

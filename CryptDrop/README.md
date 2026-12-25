@@ -2,7 +2,7 @@
 
 端到端加密的跨端（Android / iOS / Windows / Linux）P2P 文件传输客户端。协议规范见 `../docs/PROTOCOL.md`，使用说明与交付物见 `../README.md`。
 
-当前版本：`1.1.0+2`（`pubspec.yaml`）。
+当前版本：`1.1.1+3`（`pubspec.yaml`）。
 
 ## 目录结构
 
@@ -30,8 +30,9 @@ test/
 ```bash
 flutter pub get
 flutter analyze
-flutter test                  # 需要 ../CryptDrop-SignalingServer.exe（或设 CRYPTDROP_SIGNALING_EXE）
-flutter build apk --release --target-platform android-arm64
+flutter test                  # 需要 release/<版本>/CryptDrop-SignalingServer.exe（或设 CRYPTDROP_SIGNALING_EXE）
+flutter build apk --release            # 通用 APK（arm64-v8a + armeabi-v7a + x86_64）
+flutter build apk --release --split-per-abi
 flutter build windows --release
 ```
 

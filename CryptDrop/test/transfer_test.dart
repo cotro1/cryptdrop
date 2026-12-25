@@ -7,17 +7,26 @@ import 'package:cryptdrop/core/protocol.dart';
 import 'package:cryptdrop/transport/transfer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 找到信令服务器可执行文件：优先环境变量，其次包上级目录，最后是旧工作目录。
+/// 找到信令服务器可执行文件：优先环境变量，其次根目录旧位置，再找 release/<版本>/ 发行目录。
 String _findServerExe() {
   final candidates = <String>[
     Platform.environment['CRYPTDROP_SIGNALING_EXE'] ?? '',
     '../CryptDrop-SignalingServer.exe',
     'D:/opencode/send/CryptDrop-SignalingServer.exe',
-  ].where((p) => p.isNotEmpty && File(p).existsSync()).toList();
-  if (candidates.isEmpty) {
+  ];
+  final releaseDir = Directory('../release');
+  if (releaseDir.existsSync()) {
+    final dirs = releaseDir.listSync().whereType<Directory>().toList()
+      ..sort((a, b) => b.path.compareTo(a.path));
+    for (final d in dirs) {
+      candidates.add('${d.path}/CryptDrop-SignalingServer.exe');
+    }
+  }
+  final found = candidates.where((p) => p.isNotEmpty && File(p).existsSync()).toList();
+  if (found.isEmpty) {
     throw StateError('找不到 CryptDrop-SignalingServer.exe：请先构建，或设置 CRYPTDROP_SIGNALING_EXE');
   }
-  return File(candidates.first).absolute.path;
+  return File(found.first).absolute.path;
 }
 
 /// 端到端集成测试：启动真实信令服务器 exe，运行两个真实传输实例，校验落盘字节完全一致

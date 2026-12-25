@@ -31,15 +31,16 @@ VERSION="$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)"
 flutter pub get
 flutter build linux --release
 
-mkdir -p "$ROOT/dist"
-OUT="$ROOT/dist/CryptDrop-Linux-x64.tar.gz"
+OUTDIR="$ROOT/release/CryptDrop-$VERSION"
+mkdir -p "$OUTDIR"
+OUT="$OUTDIR/CryptDrop-Linux-x64.tar.gz"
 rm -f "$OUT"
 tar -czf "$OUT" -C build/linux/x64/release/bundle .
 echo "[OK] $OUT"
 
 # .deb 安装包（Ubuntu/Debian：sudo apt install ./cryptdrop_<ver>_amd64.deb）
 if command -v dpkg-deb >/dev/null 2>&1; then
-  PKG="$ROOT/dist/cryptdrop_${VERSION}_amd64"
+  PKG="$OUTDIR/cryptdrop_${VERSION}_amd64"
   rm -rf "$PKG"
   mkdir -p "$PKG/DEBIAN" "$PKG/opt/cryptdrop" "$PKG/usr/bin" \
            "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/256x256/apps"
@@ -71,8 +72,8 @@ Description: End-to-end encrypted P2P file transfer
  agreement, AES-256-GCM encryption and UDP hole punching, falling back
  to an encrypted relay that never sees keys or plaintext.
 EOF
-  if dpkg-deb -Zxz --build --root-owner-group "$PKG" "$ROOT/dist/cryptdrop_${VERSION}_amd64.deb" >/dev/null 2>&1; then
-    echo "[OK] $ROOT/dist/cryptdrop_${VERSION}_amd64.deb"
+  if dpkg-deb -Zxz --build --root-owner-group "$PKG" "$OUTDIR/cryptdrop_${VERSION}_amd64.deb" >/dev/null 2>&1; then
+    echo "[OK] $OUTDIR/cryptdrop_${VERSION}_amd64.deb"
   else
     echo "[!] .deb 打包失败（不影响 tar.gz）"
   fi
@@ -104,8 +105,8 @@ HERE="$(dirname "$(readlink -f "$0")")"
 exec "$HERE/cryptdrop" "$@"
 EOF
   chmod +x "$APPDIR/AppRun"
-  if appimagetool "$APPDIR" "$ROOT/dist/CryptDrop-Linux-x64.AppImage" >/dev/null 2>&1; then
-    echo "[OK] $ROOT/dist/CryptDrop-Linux-x64.AppImage"
+  if appimagetool "$APPDIR" "$OUTDIR/CryptDrop-Linux-x64.AppImage" >/dev/null 2>&1; then
+    echo "[OK] $OUTDIR/CryptDrop-Linux-x64.AppImage"
   else
     echo "[!] AppImage 生成失败（不影响 tar.gz），可直接使用 tar.gz：解压后运行 ./cryptdrop"
   fi

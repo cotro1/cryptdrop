@@ -71,7 +71,7 @@ Description: End-to-end encrypted P2P file transfer
  agreement, AES-256-GCM encryption and UDP hole punching, falling back
  to an encrypted relay that never sees keys or plaintext.
 EOF
-  if dpkg-deb --build --root-owner-group "$PKG" "$ROOT/dist/cryptdrop_${VERSION}_amd64.deb" >/dev/null 2>&1; then
+  if dpkg-deb -Zxz --build --root-owner-group "$PKG" "$ROOT/dist/cryptdrop_${VERSION}_amd64.deb" >/dev/null 2>&1; then
     echo "[OK] $ROOT/dist/cryptdrop_${VERSION}_amd64.deb"
   else
     echo "[!] .deb 打包失败（不影响 tar.gz）"

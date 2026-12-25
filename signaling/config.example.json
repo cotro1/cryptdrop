@@ -1,0 +1,11 @@
+{
+  "host": "0.0.0.0",
+  "port": 8787,
+  "health": true,
+  "max_relay_b64_chars": 180000,
+  "relay_rate_bytes_per_min": 52428800,
+  "keepalive_timeout_sec": 60.0,
+  "room_idle_ttl_sec": 7200.0,
+  "ws_ping_interval_sec": 20.0,
+  "ws_ping_timeout_sec": 20.0
+}

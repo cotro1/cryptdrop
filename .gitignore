@@ -1,0 +1,25 @@
+# Flutter / build outputs
+build/
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+**/ephemeral/
+**/Generated.xcconfig
+**/flutter_export_environment.sh
+*.iml
+.idea/
+.vscode/
+# Android/Gradle
+.gradle/
+**/local.properties
+**/*.jks
+**/*.keystore
+# Python
+__pycache__/
+*.pyc
+# OS
+.DS_Store
+Thumbs.db
+# dist
+dist/

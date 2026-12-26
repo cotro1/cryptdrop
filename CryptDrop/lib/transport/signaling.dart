@@ -19,6 +19,7 @@ class CdSignaling {
   Timer? _heartbeat;
   Timer? _reconnect;
   bool _closed = false;
+  bool _ready = false;
   int _relaySeq = 0;
 
   CdSignaling({
@@ -37,58 +38,89 @@ class CdSignaling {
     return Uri.parse('$base/signaling');
   }
 
-  bool get connected => _channel != null;
+  /// 只有 WebSocket 握手真正完成后才算已连接
+  bool get connected => _ready && _channel != null;
 
   Future<void> connect() async {
     _closed = false;
     _open();
   }
 
+  /// 把底层异常翻译成用户能看懂的提示
+  static String _friendly(String msg) {
+    final m = msg.toLowerCase();
+    if (m.contains('refused') || m.contains('errno = 111') || m.contains('os error: 111')) {
+      return '$msg（信令服务器没启动，或地址/端口填错）';
+    }
+    if (m.contains('timed out') || m.contains('timeout')) {
+      return '$msg（连接超时：地址不可达、端口被防火墙拦截，或地址填成了别的设备）';
+    }
+    if (m.contains('failed host lookup') || m.contains('nodename')) {
+      return '$msg（服务器域名无法解析）';
+    }
+    return msg;
+  }
+
   void _open() {
     if (_closed) return;
     onStatus('正在连接信令服务器 $_uri');
+    final IOWebSocketChannel ch;
     try {
-      final ch = IOWebSocketChannel.connect(
+      ch = IOWebSocketChannel.connect(
         _uri,
         connectTimeout: const Duration(seconds: 8),
         pingInterval: const Duration(seconds: 20),
       );
-      _channel = ch;
-      _sub?.cancel();
-      _sub = ch.stream.listen(
-        (raw) {
-          try {
-            final decoded = jsonDecode(raw as String);
-            if (decoded is Map<String, dynamic>) {
-              if (decoded['t'] == 'pong') return;
-              onMessage(decoded);
-            }
-          } catch (_) {}
-        },
-        onError: (e) {
-          _onDisconnect('信令连接异常: $e');
-        },
-        onDone: () {
-          _onDisconnect('信令连接已断开');
-        },
-      );
+    } catch (e) {
+      _onDisconnect('无法连接信令服务器: $e');
+      return;
+    }
+    _channel = ch;
+    _ready = false;
+    _sub?.cancel();
+    _sub = ch.stream.listen(
+      (raw) {
+        if (!identical(_channel, ch)) return;
+        try {
+          final decoded = jsonDecode(raw as String);
+          if (decoded is Map<String, dynamic>) {
+            if (decoded['t'] == 'pong') return;
+            onMessage(decoded);
+          }
+        } catch (_) {}
+      },
+      onError: (e) {
+        if (!identical(_channel, ch)) return;
+        _onDisconnect('信令连接异常: $e');
+      },
+      onDone: () {
+        if (!identical(_channel, ch)) return;
+        _onDisconnect('信令连接已断开');
+      },
+    );
+    // 握手成功前不报“已连接”，也不提前发送 join（sink 会缓冲，但状态会误导用户）
+    ch.ready.then((_) {
+      if (_closed || !identical(_channel, ch)) return;
+      _ready = true;
       send({'t': 'join', 'room': room, 'peer': peerId, 'name': deviceName});
       onStatus('已连接信令服务器，等待对端加入房间 $room');
       _heartbeat?.cancel();
       _heartbeat = Timer.periodic(const Duration(seconds: 20), (_) {
         send({'t': 'ping'});
       });
-    } catch (e) {
+    }, onError: (e) {
+      if (_closed || !identical(_channel, ch)) return;
       _onDisconnect('无法连接信令服务器: $e');
-    }
+    });
   }
 
   void _onDisconnect(String msg) {
     if (_closed) return;
     _channel = null;
+    _ready = false;
     _sub?.cancel();
     _heartbeat?.cancel();
-    onStatus('$msg，3 秒后重连...');
+    onStatus('${_friendly(msg)}，3 秒后重连...');
     _reconnect?.cancel();
     _reconnect = Timer(const Duration(seconds: 3), _open);
   }
@@ -117,6 +149,7 @@ class CdSignaling {
 
   Future<void> close() async {
     _closed = true;
+    _ready = false;
     send({'t': 'leave'});
     _heartbeat?.cancel();
     _reconnect?.cancel();

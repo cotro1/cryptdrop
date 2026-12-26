@@ -47,7 +47,8 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  final _serverCtrl = TextEditingController(text: 'ws://127.0.0.1:8787');
+  // 桌面端可默认连本机；Android 上 127.0.0.1 是手机自己，必须由用户填服务器地址
+  final _serverCtrl = TextEditingController(text: Platform.isAndroid ? '' : 'ws://127.0.0.1:8787');
   final _roomCtrl = TextEditingController(text: CdUtil.generateRoom());
   final _passwordCtrl = TextEditingController();
   final _pskCtrl = TextEditingController();
@@ -92,7 +93,8 @@ class _HomePageState extends State<HomePage> {
     final p = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() => _prefs = p);
-    _serverCtrl.text = p.getString('server') ?? _serverCtrl.text;
+    final savedServer = p.getString('server')?.trim() ?? '';
+    if (savedServer.isNotEmpty) _serverCtrl.text = savedServer;
     _roomCtrl.text = p.getString('room') ?? _roomCtrl.text;
     _deviceNameCtrl.text = p.getString('deviceName') ?? _deviceNameCtrl.text;
     _pskCtrl.text = p.getString('psk') ?? '';
@@ -147,6 +149,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _start() async {
+    final server = _serverCtrl.text.trim();
+    if (server.isEmpty) {
+      _showSnack(Platform.isAndroid
+          ? '请先填写信令服务器地址，例如 ws://192.168.1.10:8787（运行服务器的电脑 IP）'
+          : '请先填写信令服务器地址');
+      return;
+    }
+    _serverCtrl.text = server;
     final room = CdUtil.normalizeRoom(_roomCtrl.text);
     if (room.length != 6) {
       _showSnack('房间码必须是 6 位字母数字');
@@ -181,13 +191,14 @@ class _HomePageState extends State<HomePage> {
     });
     final transfer = CdTransfer(
       mode: _mode,
-      serverUrl: _serverCtrl.text.trim(),
+      serverUrl: server,
       room: room,
       password: _passwordCtrl.text,
       pskBase32: _pskCtrl.text.trim(),
       isSender: _isSender,
       filePath: _selectedFile,
-      saveDir: _saveDir,
+      saveDir: Platform.isAndroid ? null : _saveDir,
+      saveToPublicDownloads: Platform.isAndroid,
       deviceName: _deviceNameCtrl.text.trim().isEmpty ? _defaultDeviceName() : _deviceNameCtrl.text.trim(),
       onProgress: (p) {
         if (!mounted || token != _runId) return;
@@ -628,10 +639,16 @@ class _HomePageState extends State<HomePage> {
             TextField(
               controller: _serverCtrl,
               enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: '信令服务器（ws:// 或 wss://）',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.dns_outlined),
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: Platform.isAndroid
+                    ? '信令服务器（如 ws://192.168.1.10:8787）'
+                    : '信令服务器（ws:// 或 wss://）',
+                hintText: Platform.isAndroid ? '填运行信令服务器那台设备的地址' : null,
+                helperText: Platform.isAndroid ? '同一 Wi-Fi 填电脑的局域网 IP；跨网络填公网 VPS 地址' : null,
+                border: const OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.dns_outlined),
               ),
             ),
             const SizedBox(height: 10),
@@ -709,12 +726,18 @@ class _HomePageState extends State<HomePage> {
                 icon: const Icon(Icons.folder_open),
                 label: Text(selectedLabel, overflow: TextOverflow.ellipsis),
               )
+            else if (Platform.isAndroid)
+              OutlinedButton.icon(
+                onPressed: null,
+                icon: const Icon(Icons.download_done_outlined),
+                label: const Text('保存位置：系统「下载/CryptDrop」', overflow: TextOverflow.ellipsis),
+              )
             else
               OutlinedButton.icon(
                 onPressed: _busy ? null : _pickSaveDir,
                 icon: const Icon(Icons.save_alt),
                 label: Text(
-                  _saveDir == null ? '保存位置：默认下载/文档目录' : '保存位置: $_saveDir',
+                  _saveDir == null ? '保存位置：默认下载目录' : '保存位置: $_saveDir',
                   overflow: TextOverflow.ellipsis,
                 ),
               ),

@@ -2,24 +2,25 @@
 
 一套 Flutter 代码覆盖 **Android / iOS / Windows / Linux**，通过公网信令服务器协调 UDP 打洞直连（P2P），打洞失败自动降级为 **只传密文** 的中继通道。服务端与中继永远无法获得密钥或文件明文。
 
-当前版本 **1.1.1**（`pubspec.yaml`: `1.1.1+3`）。
+当前版本 **1.1.2**（`pubspec.yaml`: `1.1.2+4`）。
 
 ## 程序与安装包（统一存放）
 
-> **所有程序主体（各平台安装包、可执行文件、信令服务器）统一放在 [`release/CryptDrop-1.1.1/`](release/CryptDrop-1.1.1/)**，源码与脚本只在仓库目录，不再散落在根目录。
+> **所有程序主体（各平台安装包、可执行文件、信令服务器）统一放在 [`release/CryptDrop-1.1.2/`](release/CryptDrop-1.1.2/)**，源码与脚本只在仓库目录，不再散落在根目录。
 
-`release/CryptDrop-1.1.1/` 内容（另附 `README.md` 与本目录 `SHA256SUMS.txt`）：
+`release/CryptDrop-1.1.2/` 内容（另附 `README.md` 与本目录 `SHA256SUMS.txt`）：
 
 | 文件 | 平台 | 说明 |
 | --- | --- | --- |
 | `CryptDrop-Windows-Setup.exe` | Windows x64 | 自解压安装包（解压到 `CryptDrop` 并启动） |
 | `CryptDrop-Windows-x64.zip` | Windows x64 | 便携版（解压即运行 `cryptdrop.exe`） |
+| `CryptDrop-Windows-x64\` | Windows x64 | **客户端程序本体（已解包文件夹）**，直接双击其中的 `cryptdrop.exe`；必须与 `flutter_windows.dll`、`data\` 同目录 |
 | `CryptDrop-Android-universal.apk` | Android | **推荐**：通用包，含 arm64-v8a / armeabi-v7a / x86_64，真机与 x86_64 模拟器都能装 |
 | `CryptDrop-Android-arm64-v8a.apk` | Android | 分架构包（现代真机，体积更小） |
 | `CryptDrop-Android-armeabi-v7a.apk` | Android | 分架构包（32 位老设备） |
 | `CryptDrop-Android-x86_64.apk` | Android | 分架构包（x86_64 模拟器） |
-| `CryptDrop-iOS-1.1.1-unsigned.ipa` | iOS 12.0+ | **免签名** IPA，需用 Sideloadly / AltStore / 爱思助手 以 Apple ID 重签后安装 |
-| `cryptdrop_1.1.1_amd64.deb` | Linux x64 | Debian/Ubuntu 安装包：`sudo apt install ./cryptdrop_1.1.1_amd64.deb` |
+| `CryptDrop-iOS-1.1.2-unsigned.ipa` | iOS 12.0+ | **免签名** IPA，需用 Sideloadly / AltStore / 爱思助手 以 Apple ID 重签后安装 |
+| `cryptdrop_1.1.2_amd64.deb` | Linux x64 | Debian/Ubuntu 安装包：`sudo apt install ./cryptdrop_1.1.2_amd64.deb` |
 | `CryptDrop-Linux-x64.AppImage` | Linux x64 | 单文件 AppImage：`chmod +x` 后直接运行 |
 | `CryptDrop-Linux-x64.tar.gz` | Linux x64 | 便携版：解压后运行 `./cryptdrop` |
 | `CryptDrop-Server-GUI.exe` | 服务端（Windows） | 图形化信令服务器控制台（一键启停、房间/设备/流量统计、日志、复制地址） |
@@ -34,18 +35,27 @@
 | `scripts/` | 四端一键构建/打包脚本（Windows / Android / iOS / Linux）与图标生成脚本 |
 | `docs/PROTOCOL.md` | 完整加密与传输协议规范 |
 | `.github/workflows/build-installers.yml` | GitHub Actions：云端 Linux + iOS 构建，工件上传到 CI Artifacts（源仓库 `cotro1/cryptdrop`） |
-| `release/CryptDrop-1.1.1/` | 本版本全部程序主体 |
+| `release/CryptDrop-1.1.2/` | 本版本全部程序主体 |
 
-> **各端状态（1.1.1）**
+> **各端状态（1.1.2）**
 >
 > | 平台 | 状态 | 产物 / 验证 |
 > | --- | --- | --- |
-> | Windows x64 | ✅ 已出包 | `CryptDrop-Windows-Setup.exe`、`CryptDrop-Windows-x64.zip`（本机构建，`cryptdrop.exe` 版本资源 1.1.1+3） |
-> | Android | ✅ 已出包 | universal + 3 个分架构 APK（本机构建，release 密钥签名，v1+v2 签名校验通过）。**已在 x86_64 Android 14 模拟器实测**：安装、启动、界面渲染、系统文件选择器均正常；arm64 真机尚未实测 |
+> | Windows x64 | ✅ 已出包 | `CryptDrop-Windows-Setup.exe`、`CryptDrop-Windows-x64.zip`、已解包可直接运行的 `CryptDrop-Windows-x64\` 文件夹（本机构建，`cryptdrop.exe` 版本资源 1.1.2+4；已与 Android 1.1.2 完成端到端联调） |
+> | Android | ✅ 已出包 | universal + 3 个分架构 APK（本机构建，release 密钥签名，v1+v2 签名校验通过）。**已在 x86_64 Android 14 模拟器实测**：安装、启动、界面渲染、系统文件选择器正常；与 Windows 客户端完成端到端收发，接收文件保存到系统 `下载/CryptDrop/`，同名自动 `名称 (1).ext`；arm64 真机尚未实测 |
 > | Linux x64 | ✅ 已出包 | `.deb` / `.AppImage` / `.tar.gz`（GitHub Actions `ubuntu-22.04` 构建，Flutter 3.27.4；`.deb` 为 xz 压缩，兼容 Debian 11 / Ubuntu 20.04+） |
-> | iOS | ✅ 已出包（免签名） | `CryptDrop-iOS-1.1.1-unsigned.ipa`（GitHub Actions `macos-15-intel` + Xcode 构建）。**未签名**，真机安装需 Apple ID 重签；App Store / TestFlight 分发需 Apple Developer 证书：`TEAM_ID=xxx bash scripts/build_ios.sh signed` |
+> | iOS | ✅ 已出包（免签名） | `CryptDrop-iOS-1.1.2-unsigned.ipa`（GitHub Actions `macos-15-intel` + Xcode 构建）。**未签名**，真机安装需 Apple ID 重签；App Store / TestFlight 分发需 Apple Developer 证书：`TEAM_ID=xxx bash scripts/build_ios.sh signed` |
 >
 > 说明：本机是 Windows，iOS 与 Linux 原生安装包无法本地交叉编译（WSL 被安全策略禁用、无 Docker），因此由 GitHub Actions 的 macOS / Ubuntu runner 云端构建。
+
+### 1.1.2 修复（Android 接收落盘位置 + 连接/解密错误处理）
+
+- **Android 接收文件“无效”/找不到**：1.1.1 接收完成后写在应用私有目录（`/data/user/0/com.cryptsend.cryptdrop/app_flutter/`），文件管理器和其它应用都看不到；现在 SHA-256 校验通过后通过 MediaStore 发布到公共 **`下载/CryptDrop/`**（Android 10+ 免存储权限；Android 9 及以下写公共下载目录），同名自动改为 `名称 (1).ext`，并删除临时文件。接收界面固定显示「保存位置：系统『下载/CryptDrop』」，不再提供在 Android 上不可靠的自定义目录选择。
+- **口令/密钥不一致时接收端静默卡在“传输进行中”**：可靠通道 `_deliverChain.then(onValue, onError:)` 捕不到 `onValue` 内 `decrypt` 抛出的 `SecretBoxAuthenticationError`，变成未处理异常，`onFatal` 从未触发。现改为闭包内 `try/catch`，双方都会立刻提示「解密失败：请检查双方口令/密钥是否一致，或数据是否被篡改」，而非静默等待。新增回归测试。
+- **信令日志误报“已连接”**：原来在 WebSocket 握手完成前就打印「已连接信令服务器，等待对端加入房间」，遇到连接被拒/超时会先显示一次假“已连接”。现在等 `channel.ready` 握手成功后才提示已连接并发送 `join`；失败提示补充中文原因（服务器没启动/地址端口不对/连接超时/域名无法解析）。
+- **Android 默认信令地址**：Android 上 `127.0.0.1` 指向手机自己，现默认留空并给出填写示例（同一 Wi-Fi 填运行服务器电脑的局域网 IP，例如 `ws://192.168.1.10:8787`；跨网络填公网 VPS 或域名）；桌面端仍默认 `ws://127.0.0.1:8787`。
+- **实测**：x86_64 Android 14 模拟器（LDPlayer，经 `adb reverse tcp:8787 tcp:8787` 连 PC 信令服务器）与 Windows 客户端完成端到端传输，文件保存到 `/sdcard/Download/CryptDrop/send_test.txt`，再次接收同名文件自动存为 `send_test (1).txt`，字节数一致。
+- 版本号 `1.1.2+4`（Android versionCode=4）；`flutter test` 共 19 项通过。
 
 ### 1.1.1 修复（Android 崩溃）
 
@@ -69,10 +79,10 @@
 Windows 本机演示（命令行版）：
 
 ```bat
-release\CryptDrop-1.1.1\CryptDrop-SignalingServer.exe --host 0.0.0.0 --port 8787
+release\CryptDrop-1.1.2\CryptDrop-SignalingServer.exe --host 0.0.0.0 --port 8787
 ```
 
-或者双击 `release\CryptDrop-1.1.1\CryptDrop-Server-GUI.exe` 用图形化控制台启停、看统计。
+或者双击 `release\CryptDrop-1.1.2\CryptDrop-Server-GUI.exe` 用图形化控制台启停、看统计。
 
 Linux VPS 上推荐直接用源码运行（同一份 `signaling/signaling_server.py`）：
 
@@ -86,14 +96,14 @@ python3 signaling/signaling_server.py --host 0.0.0.0 --port 8787
 
 ### 2. 两台设备安装客户端并配对
 
-1. 两端填写相同的 **信令服务器地址**（例如 `wss://signal.example.com` 或 `ws://1.2.3.4:8787`）与相同的 **6 位房间码**（可点骰子随机生成、点复制按钮发给对方）。
+1. 两端填写相同的 **信令服务器地址**（例如 `wss://signal.example.com` 或 `ws://1.2.3.4:8787`；Android 不预填本机地址，需填服务器所在电脑的局域网 IP 或公网地址）与相同的 **6 位房间码**（可点骰子随机生成、点复制按钮发给对方）。
 2. 两端选择同一种 **加密模式**：
    - **X25519 扫码配对（推荐）**：各自生成临时 ECDH 密钥，握手后界面显示 6 位安全码和二维码，双方核对一致即可确认无中间人，无需预置口令。
    - **房间码 + 口令**：PBKDF2-HMAC-SHA256（12 万次）派生 AES-256-GCM 密钥，两端输入同样的口令。
    - **预共享密钥**：一端点刷新生成 52 位 Base32 密钥，离线告诉对方填进去。
-3. 一端选「发送文件」并选择文件（界面显示文件名和大小），另一端选「接收文件」（可选保存目录），两端各点一次「开始加密传输」。
+3. 一端选「发送文件」并选择文件（界面显示文件名和大小），另一端选「接收文件」（桌面端可选保存目录；Android 固定保存到系统「下载/CryptDrop」），两端各点一次「开始加密传输」。
 4. 接收端收到请求后会弹出确认框，显示发送方设备名、文件名、大小和预计链路，点「接受并保存」。
-5. 进度条下方实时显示速度与剩余时间；完成后显示保存路径，双方状态变为成功。
+5. 进度条下方实时显示速度与剩余时间；完成后显示保存路径，双方状态变为成功（Android 为 `下载/CryptDrop/文件名`）。
 
 > 几秒内建连成功就是 `P2P UDP 直连`，否则自动退到 `端到端加密中继`（服务器只转发密文，无法解密）。中途取消或任一方离开会清掉半成品文件。
 
@@ -110,12 +120,12 @@ python3 signaling/signaling_server.py --host 0.0.0.0 --port 8787
 
 ```bash
 cd CryptDrop
-flutter test                 # 共 17 项
+flutter test                 # 共 19 项
 ```
 
 - `test/widget_test.dart`：X25519 RFC 7748 向量、包编解码与 AAD；
 - `test/hardening_test.dart`：文件名净化（目录穿越 / 保留名 / 控制字符 / 超长）、offer 校验规则、格式化工具；
-- `test/transfer_test.dart`：启动真实信令服务器，三种加密模式 + 空文件 + 分片边界（64000×2+1）的端到端传输与 SHA-256 核对。
+- `test/transfer_test.dart`：启动真实信令服务器，三种加密模式 + 空文件 + 分片边界（64000×2+1）的端到端传输与 SHA-256 核对；Android 发布到系统下载目录（模拟 publisher：校验参数、成功后删除临时文件）；口令不一致时接收方明确失败并提示。
 
 端到端测试需要能找到 `CryptDrop-SignalingServer.exe`：优先环境变量 `CRYPTDROP_SIGNALING_EXE`，其次 `../release/<版本>/CryptDrop-SignalingServer.exe`（自动取版本号最大的目录），再回退到仓库根旧位置。
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cryptdrop/core/platform_storage.dart';
 import 'package:cryptdrop/core/protocol.dart';
 import 'package:cryptdrop/transport/transfer.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,7 +31,15 @@ String _findServerExe() {
 }
 
 /// 端到端集成测试：启动真实信令服务器 exe，运行两个真实传输实例，校验落盘字节完全一致
-Future<void> _runE2E(CdKeyMode mode, Uint8List data, String fileName) async {
+Future<void> _runE2E(
+  CdKeyMode mode,
+  Uint8List data,
+  String fileName, {
+  bool saveToPublicDownloads = false,
+  String? receiverPassword,
+  CdDownloadsPublisher? downloadsPublisher,
+  bool expectFailure = false,
+}) async {
   final serverExePath = _findServerExe();
   final probe = await ServerSocket.bind('127.0.0.1', 0);
   final port = probe.port;
@@ -98,10 +107,12 @@ Future<void> _runE2E(CdKeyMode mode, Uint8List data, String fileName) async {
     mode: mode,
     serverUrl: 'ws://127.0.0.1:$port',
     room: room,
-    password: password,
+    password: receiverPassword ?? password,
     pskBase32: psk,
     isSender: false,
     saveDir: dstDir.path,
+    saveToPublicDownloads: saveToPublicDownloads,
+    downloadsPublisher: downloadsPublisher,
     deviceName: 'TestReceiver',
     onProgress: (p) {
       if (p.state == CdTransferState.waitingAccept) {
@@ -130,10 +141,22 @@ Future<void> _runE2E(CdKeyMode mode, Uint8List data, String fileName) async {
     final sFinal = senderFinal;
     final rFinal = receiverFinal;
 
+    if (expectFailure) {
+      expect(rFinal?.state, CdTransferState.failed, reason: 'receiver should fail: ${rFinal?.message}');
+      expect(rFinal?.message ?? '', contains('解密失败'), reason: '错误应明确提示密钥/口令不一致');
+      return;
+    }
     expect(sFinal?.state, CdTransferState.success, reason: 'sender: ${sFinal?.message}');
     expect(rFinal?.state, CdTransferState.success, reason: 'receiver: ${rFinal?.message}');
     expect(savedPath, isNotNull);
-    expect(await File(savedPath!).readAsBytes(), data);
+    if (saveToPublicDownloads) {
+      expect(savedPath, '下载/CryptDrop/$fileName');
+      expect(rFinal?.message ?? '', contains('已保存到'));
+      // 发布成功后临时文件与 .part 必须清理干净，不在应用目录留副本
+      expect(dstDir.listSync(), isEmpty);
+    } else {
+      expect(await File(savedPath!).readAsBytes(), data);
+    }
     if (mode == CdKeyMode.ecdh) {
       expect(sFinal?.sas, isNotNull);
       expect(sFinal?.sas, rFinal?.sas, reason: '双方安全码必须一致');
@@ -173,4 +196,44 @@ void main() {
     }
     await _runE2E(CdKeyMode.ecdh, data, 'boundary.bin');
   }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('E2E Android 发布到系统下载目录后清理临时文件', () async {
+    final data = Uint8List(70000);
+    for (var i = 0; i < data.length; i++) {
+      data[i] = (i * 13 + 5) & 0xFF;
+    }
+    String? publishedSource;
+    var publishedCalls = 0;
+    await _runE2E(
+      CdKeyMode.password,
+      data,
+      'photo 测试 (1).jpg',
+      saveToPublicDownloads: true,
+      downloadsPublisher: ({required String sourcePath, required String displayName}) async {
+        publishedCalls++;
+        publishedSource = sourcePath;
+        expect(displayName, 'photo 测试 (1).jpg');
+        expect(File(sourcePath).existsSync(), isTrue);
+        expect(await File(sourcePath).length(), data.length);
+        return '下载/CryptDrop/$displayName';
+      },
+    );
+    expect(publishedCalls, 1);
+    expect(publishedSource, isNotNull);
+    expect(File(publishedSource!).existsSync(), isFalse, reason: '发布后应删除临时文件');
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('E2E 口令不一致时接收方明确失败并提示（不再静默卡住）', () async {
+    final data = Uint8List(4096);
+    for (var i = 0; i < data.length; i++) {
+      data[i] = i & 0xFF;
+    }
+    await _runE2E(
+      CdKeyMode.password,
+      data,
+      'mismatch.bin',
+      receiverPassword: 'DifferentPassword!2026',
+      expectFailure: true,
+    );
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }

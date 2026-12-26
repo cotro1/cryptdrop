@@ -317,14 +317,20 @@ class CdReliableChannel {
     while (_inBuffer.containsKey(_expectedSeq)) {
       final pkt = _inBuffer.remove(_expectedSeq)!;
       _expectedSeq++;
-      // 串行解密并按序交付，保证文件块写入顺序正确
+      // 串行解密并按序交付，保证文件块写入顺序正确。
+      // 注意：解密抛错必须在闭包内部捕获——then 的 onError 只处理前一个 Future 的错误，
+      // 不处理 onValue 自己抛出的异常（否则会变成未处理异常，上层永远收不到失败回调）。
       _deliverChain = _deliverChain.then((_) async {
-        final plain = await session.decrypt(pkt.payload, pkt);
-        await onDelivered(pkt.type, plain);
-      }, onError: (e) {
-        onLog('解密失败（密钥不一致或数据被篡改）: $e');
-        onFatal?.call('解密失败：密钥不一致或数据被篡改');
+        if (_disposed) return;
+        try {
+          final plain = await session.decrypt(pkt.payload, pkt);
+          await onDelivered(pkt.type, plain);
+        } catch (e) {
+          onLog('解密失败（密钥/口令不一致或数据被篡改）: $e');
+          onFatal?.call('解密失败：请检查双方口令/密钥是否一致，或数据是否被篡改');
+        }
       });
+      _deliverChain = _deliverChain.catchError((_) {});
     }
   }
 

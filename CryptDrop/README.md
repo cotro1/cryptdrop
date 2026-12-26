@@ -2,7 +2,7 @@
 
 端到端加密的跨端（Android / iOS / Windows / Linux）P2P 文件传输客户端。协议规范见 `../docs/PROTOCOL.md`，使用说明与交付物见 `../README.md`。
 
-当前版本：`1.1.1+3`（`pubspec.yaml`）。
+当前版本：`1.1.2+4`（`pubspec.yaml`）。
 
 ## 目录结构
 
@@ -21,7 +21,7 @@ lib/
 test/
   widget_test.dart           X25519 RFC 7748 向量、包编解码/AAD
   hardening_test.dart        文件名净化、offer 校验、格式化
-  transfer_test.dart        真实信令服务器 + 三种加密模式的端到端测试（含空文件、分片边界）
+  transfer_test.dart        真实信令服务器 + 三种加密模式的端到端测试（含空文件、分片边界、Android 下载目录发布、口令不一致失败提示）
   app_smoke_test.dart        宽屏/窄屏布局冒烟
 ```
 

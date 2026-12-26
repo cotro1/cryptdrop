@@ -7,6 +7,7 @@ import 'package:convert/convert.dart';
 import 'package:crypto/crypto.dart' as crypto_pkg;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/platform_storage.dart';
 import '../core/protocol.dart';
 import '../core/session.dart';
 import 'signaling.dart';
@@ -22,6 +23,9 @@ class CdTransfer {
   final bool isSender;
   final String? filePath;
   final String? saveDir;
+  /// Android：校验通过后把文件发布到系统公共「下载/CryptDrop/」目录
+  final bool saveToPublicDownloads;
+  final CdDownloadsPublisher? downloadsPublisher;
   final String deviceName;
   final List<String> stunServers;
   final void Function(CdProgress) onProgress;
@@ -84,6 +88,8 @@ class CdTransfer {
     required this.isSender,
     this.filePath,
     this.saveDir,
+    this.saveToPublicDownloads = false,
+    this.downloadsPublisher,
     required this.deviceName,
     this.stunServers = CdUdpLink.defaultStunServers,
     required this.onProgress,
@@ -541,31 +547,49 @@ class CdTransfer {
     final actualSha = await _computeSha256(partFile);
     final ok = actualSha.toLowerCase() == (_expectedSha ?? '').toLowerCase();
     if (ok) {
-      // 避免覆盖已有同名文件
-      var target = _finalFile!;
-      var idx = 1;
-      while (await target.exists()) {
-        final name = _finalFileName!;
-        final dot = name.lastIndexOf('.');
-        final renamed = dot > 0
-            ? '${name.substring(0, dot)} ($idx)${name.substring(dot)}'
-            : '$name ($idx)';
-        target = File('${target.parent.path}${Platform.pathSeparator}$renamed');
-        idx++;
+      String displayPath;
+      String savedName = _finalFileName!;
+      String? published;
+      if (saveToPublicDownloads) {
+        published = await _publishToDownloads(partFile, _finalFileName!);
       }
-      await partFile.rename(target.path);
-      _partPath = null; // 已经落成正式文件，清理逻辑不要再去碰它
-      _finalFile = target;
+      if (published != null) {
+        // 已发布到系统下载目录（如 下载/CryptDrop/xxx），删除临时文件
+        try {
+          if (await partFile.exists()) await partFile.delete();
+        } catch (_) {}
+        _partPath = null;
+        _finalFile = null;
+        displayPath = published;
+      } else {
+        // 回退：同目录重命名，避免覆盖已有同名文件
+        var target = _finalFile!;
+        var idx = 1;
+        while (await target.exists()) {
+          final name = _finalFileName!;
+          final dot = name.lastIndexOf('.');
+          final renamed = dot > 0
+              ? '${name.substring(0, dot)} ($idx)${name.substring(dot)}'
+              : '$name ($idx)';
+          target = File('${target.parent.path}${Platform.pathSeparator}$renamed');
+          idx++;
+        }
+        await partFile.rename(target.path);
+        _partPath = null; // 已经落成正式文件，清理逻辑不要再去碰它
+        _finalFile = target;
+        displayPath = target.path;
+        savedName = target.uri.pathSegments.last;
+      }
       if (_peerId != null) signaling.signal({'k': 'done', 'ok': true}, _peerId!);
       _stopped = true;
       _emit(
         state: CdTransferState.success,
-        message: '接收完成，SHA-256 校验通过',
+        message: '接收完成，SHA-256 校验通过，已保存到 $displayPath',
         transferred: _offer?['size'] as int?,
         total: _offer?['size'] as int?,
-        fileName: target.uri.pathSegments.last,
+        fileName: savedName,
       );
-      onFileSaved?.call(target.path);
+      onFileSaved?.call(displayPath);
       await _cleanup();
     } else {
       if (await partFile.exists()) await partFile.delete();
@@ -575,6 +599,17 @@ class CdTransfer {
       }
       _fail('文件校验失败（SHA-256 不匹配），可能传输被篡改或损坏');
     }
+  }
+
+  Future<String?> _publishToDownloads(File partFile, String name) async {
+    final fn = downloadsPublisher ?? CdPlatformStorage.publishToDownloads;
+    try {
+      final res = await fn(sourcePath: partFile.path, displayName: name);
+      if (res != null && res.isNotEmpty) return res;
+    } catch (e) {
+      onLog('保存到系统下载目录失败($e)，改为保存到应用目录');
+    }
+    return null;
   }
 
   Future<String> _defaultSaveDir() async {

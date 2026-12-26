@@ -1,5 +1,5 @@
 ;!@Install@!UTF-8!
-Title="CryptDrop 1.1.1 安装程序"
+Title="CryptDrop 1.1.2 安装程序"
 BeginPrompt="是否安装 CryptDrop 端到端加密文件传输？"
 Progress="no"
 DirectoryName="CryptDrop"

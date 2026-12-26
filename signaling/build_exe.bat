@@ -10,7 +10,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-set "OUT=%~dp0..\release\CryptDrop-1.1.1"
+set "OUT=%~dp0..\release\CryptDrop-1.1.2"
 if not exist "%OUT%" mkdir "%OUT%"
 copy /Y "dist\CryptDrop-SignalingServer.exe" "%OUT%\CryptDrop-SignalingServer.exe"
 if errorlevel 1 (

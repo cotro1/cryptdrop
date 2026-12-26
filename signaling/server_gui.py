@@ -20,9 +20,39 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from urllib.request import urlopen
 
-SEND_DIR = Path(__file__).resolve().parent.parent
-SERVER_EXE = SEND_DIR / "CryptDrop-SignalingServer.exe"
-SERVER_PY = Path(__file__).resolve().parent / "signaling_server.py"
+def _app_dir() -> Path:
+    """程序所在目录。PyInstaller onefile 下 __file__ 在临时解包目录里，必须用 sys.executable。"""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+BASE_DIR = _app_dir()
+
+
+def _candidate_dirs() -> list[Path]:
+    dirs: list[Path] = [BASE_DIR]
+    for d in (BASE_DIR / "signaling", BASE_DIR / "release", BASE_DIR.parent, Path.cwd()):
+        if d not in dirs:
+            dirs.append(d)
+    return dirs
+
+
+def find_backend() -> list[str] | None:
+    """按优先级定位信令服务端，返回不含 --host/--port 的启动命令前缀。"""
+    exe_names = ["CryptDrop-SignalingServer.exe"] if os.name == "nt" else [
+        "CryptDrop-SignalingServer", "CryptDrop-SignalingServer.exe"]
+    for d in _candidate_dirs():
+        for name in exe_names:
+            p = d / name
+            if p.is_file():
+                return [str(p)]
+        if not getattr(sys, "frozen", False):
+            # 源码方式运行时才可用当前 Python 解释器直接跑脚本
+            for py in (d / "signaling_server.py", d / "signaling" / "signaling_server.py"):
+                if py.is_file():
+                    return [sys.executable, str(py)]
+    return None
 
 
 class ServerGui:
@@ -145,14 +175,17 @@ class ServerGui:
             messagebox.showerror("端口无效", "请输入 1-65535 之间的端口号")
             return
 
-        cmd: list[str]
-        if SERVER_EXE.exists():
-            cmd = [str(SERVER_EXE), "--host", host, "--port", str(port)]
-        elif SERVER_PY.exists():
-            cmd = [sys.executable, str(SERVER_PY), "--host", host, "--port", str(port)]
-        else:
-            messagebox.showerror("缺少服务程序", "未找到 CryptDrop-SignalingServer.exe 或 signaling_server.py")
+        base = find_backend()
+        if base is None:
+            searched = "\n".join(f"  · {d}" for d in _candidate_dirs())
+            messagebox.showerror(
+                "缺少服务程序",
+                "未找到 CryptDrop-SignalingServer.exe（或 signaling_server.py）。\n"
+                "请把 CryptDrop-SignalingServer.exe 与本程序放在同一目录后重试。\n\n"
+                f"已查找的目录：\n{searched}",
+            )
             return
+        cmd = base + ["--host", host, "--port", str(port)]
 
         creation = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         try:
@@ -248,6 +281,9 @@ class ServerGui:
 
 
 def main():
+    if "--selftest" in sys.argv:
+        # 自检：退出码 0 表示能找到信令服务端
+        sys.exit(0 if find_backend() else 2)
     root = tk.Tk()
     ServerGui(root)
     root.mainloop()

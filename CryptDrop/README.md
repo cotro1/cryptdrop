@@ -36,8 +36,8 @@ test/
 ```bash
 flutter pub get
 flutter analyze
-flutter test                                  # 共 31 项；公网中继 E2E 默认跳过
-CRYPTDROP_NET_TEST=1 flutter test             # 额外跑公网中继 E2E（需外网）
+flutter test                                  # 共 32 项；公网中继 E2E 默认跳过（31 项通过）
+CRYPTDROP_NET_TEST=1 flutter test             # 32 项全过，额外跑公网中继 E2E（需外网）
 flutter build apk --release                   # 通用 APK（arm64-v8a + armeabi-v7a + x86_64）
 flutter build apk --release --split-per-abi
 flutter build windows --release
@@ -57,6 +57,7 @@ cmake --build build/windows/x64 --config Release --target INSTALL
 - 取消 / 失败 / 对端离开会删除 `.part` 临时文件；已完成的文件自动改名为 `名称 (1).ext` 避免覆盖。
 - 可靠通道按 `sessionId` 过滤串包；窗口满时挂起等待 ACK 唤醒；重传超时只上报一次。
 - `CdProgress` 带 `speedBps` 与 `etaSeconds`，界面直接展示。
+- **握手竞态**：接收端 `ready` 可能早于发送端本地派生完成到达，发送端用 `_peerReady` 记录并在 `_tryFinishHandshake` 完成后补发 offer（`_offerStarted` 防重），避免空文件/小文件直连偶发卡在“加密就绪”。
 - **傻瓜模式发送**：`_quickSend` 选文件 → `CdTransfer(direct: true, brokerUrls: 公共中继)` → `CdHybridChannel`（局域网直连 + MQTT 中继）→ `onBrokerReady` 回调生成 `CD3` 邀请码；12 秒内公网中继没就绪则降级显示 `CD2` 局域网邀请码并标红提示。
 - **傻瓜模式接收**：`_quickReceive` → 接收弹窗：`CdLanBrowser` 列出附近设备（点击即用 TCP 直连）；或粘贴 `CD3`/`CD2`/`CD1` 邀请码分别走公网中继 / 局域网直连 / 自建信令服务器。
 - **公共中继安全**：主题 `cryptdrop/v1/<sha256("cryptdrop-mqtt-v1|房间码|令牌") 前 32 hex>` 不可枚举；`join` 心跳每 1.2s 重发直到发现对端；中继消息只含握手元数据与端到端密文；STUN 只在拿到公网候选后才发起 UDP 打洞。

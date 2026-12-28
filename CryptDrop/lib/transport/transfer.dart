@@ -90,6 +90,9 @@ class CdTransfer {
   bool _stopped = false;
   bool _accepting = false;
   bool _finishing = false;
+  /// 对端已发来 ready（可能在本地密钥协商完成之前到达，握手完成时要补发 offer）
+  bool _peerReady = false;
+  bool _offerStarted = false;
 
   // 发送端状态
   Map<String, dynamic>? _offer;
@@ -366,6 +369,8 @@ class CdTransfer {
         break;
 
       case 'ready':
+        // 接收端的 ready 可能先于发送端本地密钥协商完成到达；记下来，握手完成后补发 offer
+        _peerReady = true;
         if (isSender) _sendOffer();
         break;
 
@@ -423,6 +428,8 @@ class CdTransfer {
       final candidates = (_remoteHello!['candidates'] as List?)?.cast<String>() ?? [];
       udp.startPunching(candidates);
       signaling.signal({'k': 'ready'}, _peerId!);
+      // 若对端的 ready 在握手完成前就到达，_sendOffer 当时因 _channel 为空被跳过，这里补发
+      if (isSender && _peerReady) unawaited(_sendOffer());
     } catch (e) {
       _fail('密钥协商失败: $e');
     }
@@ -451,7 +458,8 @@ class CdTransfer {
   }
 
   Future<void> _sendOffer() async {
-    if (_channel == null || filePath == null) return;
+    if (_offerStarted || _stopped || _channel == null || filePath == null) return;
+    _offerStarted = true;
     final file = File(filePath!);
     if (!await file.exists()) {
       _fail('文件不存在: $filePath');

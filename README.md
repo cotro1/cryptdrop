@@ -63,7 +63,8 @@
 - **去中心化传输层**：新增信令通道抽象 `CdSignalingTransport`（WebSocket 信令 / 局域网直连 / 公共 MQTT 中继均实现）；`CdHybridChannel` 两条通道竞速，先握上手的那条生效并自动关掉另一条，只有两条都失败才报错。全部是端到端加密，通道只传握手与密文。
 - **STUN 修复（公网候选此前从未生效）**：修正 Binding Success 响应判定（应为 `0x0101`）；STUN 服务器域名支持 DNS 解析；修正公网候选字符串格式。实测可拿到公网映射，例如 `221.1.84.243:xxxxx`，UDP 直连在 NAT 允许时直接走 P2P。
 - **桌面端静默信令守护**：`CryptDrop-SignalingDaemon.exe`（windowed，无黑窗）已随 Windows 包分发，`CdLocalServer.ensureLocal()` 复用已有 `/health` 或自动拉起；同时修复了打包版在 `--windowed` 下 `print`/`logging` 崩溃的问题。
-- **测试**：`flutter test` 共 **31 项**通过（新增 `CD2` / `CD3` 邀请码往返与容错、局域网直连 E2E（含空文件）、公网中继 E2E、接收弹窗交互冒烟）；公网 E2E 默认需 `CRYPTDROP_NET_TEST=1` 才运行，本机实测 4 秒完成。
+- **测试**：`flutter test` 共 **32 项**（31 项本地全过 + 1 项公网中继 E2E 默认跳过，新增 `CD2` / `CD3` 邀请码往返与容错、局域网直连 E2E（含空文件）、公网中继 E2E、接收弹窗交互冒烟）；设 `CRYPTDROP_NET_TEST=1` 时 32 项全过，公网 E2E 本机实测 4 秒完成。
+- **修复握手竞态（局域网直连空文件偶发卡住）**：接收端的 `ready` 可能比发送端本地密钥协商完成更早到达，此时发送端尚未建好加密通道，`_sendOffer()` 被直接跳过，导致 offer 永远不发、双方停在“加密已就绪”不动。现在记录 `_peerReady`，握手完成后补发 offer，并加 `_offerStarted` 防重复。修复后局域网直连空文件连续 8 次全部通过，整套 32 项通过。
 - **Windows 实机联调（1.1.3）**：发送方点「发送文件」→ 界面显示 `CD3 JJAS79 c4575db3f3b9e779 wss://broker.emqx.io:8084/mqtt`、二维码与「公网通道已就绪（broker.emqx.io:8084，无需自建服务器）」；接收方点「接收文件」→ 粘贴邀请码（或点「从剪贴板粘贴」）→ 点「用邀请码连接」→ 双方 6 位安全码一致（`175883`）→ 接收方点「接受并保存」→ 双方「传输完成 / 接收完成，SHA-256 校验通过」，保存到 `C:\Users\Administrator\Downloads\v113_test.txt`，与发送文件 SHA-256 完全一致（`7186a3a5…3708f`）。
 - 版本号 `1.1.3+5`（Android versionCode=5）。
 
@@ -156,8 +157,8 @@ python3 signaling/signaling_server.py --host 0.0.0.0 --port 8787
 
 ```bash
 cd CryptDrop
-flutter test                 # 共 31 项
-CRYPTDROP_NET_TEST=1 flutter test   # 额外包含真实公网 MQTT 中继 E2E（需外网）
+flutter test                 # 共 32 项（公网中继 E2E 默认跳过，31 项通过）
+CRYPTDROP_NET_TEST=1 flutter test   # 32 项全过，额外包含真实公网 MQTT 中继 E2E（需外网）
 ```
 
 - `test/widget_test.dart`：X25519 RFC 7748 向量、包编解码与 AAD；

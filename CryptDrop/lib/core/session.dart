@@ -65,17 +65,21 @@ class CdRemoteParams {
 
 /// 派生出来的会话密钥与加密引擎
 class CdCryptoSession {
-  final SecretKey _key;
+  final Uint8List _keyBytes;
   final Uint8List _sessionNonce;
   final Uint8List sessionId;
   final String fingerprint; // 密钥指纹（展示用，供人工核对）
   final String? sas; // ecdh 模式 6 位安全码
-  static final AesGcm _gcm = AesGcm.with256bits();
   static final Hkdf _hkdf = Hkdf(hmac: Hmac(Sha256()), outputLength: 64);
   static final Pbkdf2 _pbkdf2 =
       Pbkdf2(macAlgorithm: Hmac(Sha256()), iterations: 120000, bits: 256);
 
-  CdCryptoSession._(this._key, this._sessionNonce, this.sessionId, this.fingerprint, this.sas);
+  CdCryptoSession._(this._keyBytes, this._sessionNonce, this.sessionId, this.fingerprint, this.sas);
+
+  /// 仅供内部加密工作池（isolate）使用：复制一份原始密钥与 nonce 前缀。
+  /// 不要在 UI / 日志 / 网络层暴露或打印这些字节。
+  Uint8List exportKeyBytesForPool() => Uint8List.fromList(_keyBytes);
+  Uint8List exportNoncePrefixForPool() => Uint8List.fromList(_sessionNonce);
 
   /// 双方根据本地参数 + 对端参数派生完全相同的密钥
   static Future<CdCryptoSession> derive({
@@ -141,48 +145,105 @@ class CdCryptoSession {
       info: info,
     );
     final bytes = await expanded.extractBytes();
-    final key = SecretKey(bytes.sublist(0, 32));
+    final keyBytes = Uint8List.fromList(bytes.sublist(0, 32));
     final sessionNonce = Uint8List.fromList(bytes.sublist(32, 36));
     final fingerprint = hex.encode(bytes.sublist(36, 48)).toUpperCase();
-    return CdCryptoSession._(key, sessionNonce, remote.sessionId, fingerprint, sas);
-  }
-
-  /// 每个包使用唯一 nonce：sessionNonce(4) || 0x01 || seq(4) || 0x00*3
-  Uint8List _nonce(int seq) {
-    final n = Uint8List(12);
-    n.setRange(0, 4, _sessionNonce);
-    n[4] = 0x01;
-    n[5] = (seq >> 24) & 0xFF;
-    n[6] = (seq >> 16) & 0xFF;
-    n[7] = (seq >> 8) & 0xFF;
-    n[8] = seq & 0xFF;
-    return n;
+    return CdCryptoSession._(keyBytes, sessionNonce, remote.sessionId, fingerprint, sas);
   }
 
   /// 线上格式 = cipherText || MAC(16B)
-  Future<Uint8List> encrypt(List<int> plaintext, CdPacket header) async {
-    final box = await _gcm.encrypt(
-      plaintext,
-      secretKey: _key,
-      nonce: _nonce(header.seq),
-      aad: header.aad(),
-    );
-    return Uint8List.fromList([...box.cipherText, ...box.mac.bytes]);
-  }
+  Future<Uint8List> encrypt(List<int> plaintext, CdPacket header) => cdAesGcmSeal(
+        keyBytes: _keyBytes,
+        noncePrefix: _sessionNonce,
+        sessionId: header.sessionId,
+        type: header.type,
+        seq: header.seq,
+        flags: header.flags,
+        plaintext: plaintext,
+      );
 
-  Future<Uint8List> decrypt(List<int> ciphertext, CdPacket header) async {
-    if (ciphertext.length < CdProto.gcmTagLength) {
-      throw StateError('密文过短，认证失败');
-    }
-    final tag = ciphertext.sublist(ciphertext.length - CdProto.gcmTagLength);
-    final ct = ciphertext.sublist(0, ciphertext.length - CdProto.gcmTagLength);
-    final plain = await _gcm.decrypt(
-      SecretBox(ct, nonce: _nonce(header.seq), mac: Mac(tag)),
-      secretKey: _key,
-      aad: header.aad(),
-    );
-    return Uint8List.fromList(plain);
+  Future<Uint8List> decrypt(List<int> ciphertext, CdPacket header) => cdAesGcmOpen(
+        keyBytes: _keyBytes,
+        noncePrefix: _sessionNonce,
+        sessionId: header.sessionId,
+        type: header.type,
+        seq: header.seq,
+        flags: header.flags,
+        ciphertext: ciphertext,
+      );
+}
+
+final AesGcm _sharedAesGcm = AesGcm.with256bits();
+
+/// 每个包使用唯一 nonce：sessionNonce(4) || 0x01 || seq(4) || 0x00*3
+Uint8List cdBuildNonce(Uint8List noncePrefix, int seq) {
+  final n = Uint8List(12);
+  n.setRange(0, 4, noncePrefix);
+  n[4] = 0x01;
+  n[5] = (seq >> 24) & 0xFF;
+  n[6] = (seq >> 16) & 0xFF;
+  n[7] = (seq >> 8) & 0xFF;
+  n[8] = seq & 0xFF;
+  return n;
+}
+
+/// AAD = sessionId(8) || type(1) || seq(4) || flags(1)
+Uint8List cdBuildAad(Uint8List sessionId, int type, int seq, int flags) {
+  final out = Uint8List(14);
+  out.setRange(0, 8, sessionId);
+  out[8] = type;
+  out[9] = (seq >> 24) & 0xFF;
+  out[10] = (seq >> 16) & 0xFF;
+  out[11] = (seq >> 8) & 0xFF;
+  out[12] = seq & 0xFF;
+  out[13] = flags;
+  return out;
+}
+
+/// 与 [CdCryptoSession.encrypt] 完全一致的底层 AES-256-GCM 封装，
+/// 供主 isolate 和并行的加密工作 isolate 共用。
+Future<Uint8List> cdAesGcmSeal({
+  required Uint8List keyBytes,
+  required Uint8List noncePrefix,
+  required Uint8List sessionId,
+  required int type,
+  required int seq,
+  required int flags,
+  required List<int> plaintext,
+}) async {
+  final box = await _sharedAesGcm.encrypt(
+    plaintext,
+    secretKey: SecretKey(keyBytes),
+    nonce: cdBuildNonce(noncePrefix, seq),
+    aad: cdBuildAad(sessionId, type, seq, flags),
+  );
+  final out = Uint8List(box.cipherText.length + box.mac.bytes.length);
+  out.setRange(0, box.cipherText.length, box.cipherText);
+  out.setRange(box.cipherText.length, out.length, box.mac.bytes);
+  return out;
+}
+
+Future<Uint8List> cdAesGcmOpen({
+  required Uint8List keyBytes,
+  required Uint8List noncePrefix,
+  required Uint8List sessionId,
+  required int type,
+  required int seq,
+  required int flags,
+  required List<int> ciphertext,
+}) async {
+  if (ciphertext.length < CdProto.gcmTagLength) {
+    throw StateError('密文过短，认证失败');
   }
+  final ctLen = ciphertext.length - CdProto.gcmTagLength;
+  final ct = ciphertext.sublist(0, ctLen);
+  final tag = ciphertext.sublist(ctLen);
+  final plain = await _sharedAesGcm.decrypt(
+    SecretBox(ct, nonce: cdBuildNonce(noncePrefix, seq), mac: Mac(tag)),
+    secretKey: SecretKey(keyBytes),
+    aad: cdBuildAad(sessionId, type, seq, flags),
+  );
+  return Uint8List.fromList(plain);
 }
 
 List<int> sha256Concat(List<int> a, List<int> b) {

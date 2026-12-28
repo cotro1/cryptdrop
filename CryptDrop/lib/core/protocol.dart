@@ -24,6 +24,12 @@ class CdProto {
   static const int flagNeedAck = 0x01;
   static const int flagFirst = 0x02;
   static const int flagLast = 0x04;
+
+  /// v1.1.4 对端能力标记（通过 hello 信令交换；旧版对端会忽略）：
+  /// - frag：支持 UDP 应用层分片
+  /// - hiwin：支持大窗口流水线发送
+  /// - pool：支持多 isolate 加解密工作池
+  static const List<String> capsV2 = ['frag', 'hiwin', 'pool'];
 }
 
 class CdPacket {
@@ -84,23 +90,46 @@ class CdPacket {
   }
 }
 
-/// ACK payload：累计确认序号(4) + 32 位选择性位掩码(4)
+/// ACK payload：累计确认序号(4) + 选择性确认位掩码（1~4 个 32 位字，向后兼容旧版 8 字节 ACK）
+///
+/// 第 w 个掩码字的 bit i 表示 seq = cumulative + 1 + (w * 32 + i) 已收到。
+/// 旧版实现只读写第一个掩码字（32 位），大窗口模式下会附带更多字来扩大 SACK 覆盖范围。
 class CdAck {
   final int cumulative; // 已按序收到的最大 seq
-  final int mask; // bit i 表示 cumulative + 1 + i 已收到
+  final int mask; // 第一个 32 位掩码字：bit i 表示 cumulative + 1 + i 已收到
+  final List<int> extraMasks; // 后续掩码字（最多 3 个）
 
-  const CdAck(this.cumulative, this.mask);
+  const CdAck(this.cumulative, this.mask, [this.extraMasks = const <int>[]]);
+
+  int get wordCount => 1 + extraMasks.length;
+
+  int wordAt(int index) => index == 0 ? mask : (index <= extraMasks.length ? extraMasks[index - 1] : 0);
 
   Uint8List encode() {
-    final out = Uint8List(8);
+    var words = 1;
+    for (var i = 0; i < extraMasks.length; i++) {
+      if (extraMasks[i] != 0) words = i + 2;
+    }
+    final out = Uint8List(4 + words * 4);
     _writeU32BE(out, 0, cumulative);
     _writeU32BE(out, 4, mask);
+    for (var i = 1; i < words; i++) {
+      _writeU32BE(out, 4 + i * 4, extraMasks[i - 1]);
+    }
     return out;
   }
 
   static CdAck decode(Uint8List bytes) {
     if (bytes.length < 8) return const CdAck(0, 0);
-    return CdAck(_readU32BE(bytes, 0), _readU32BE(bytes, 4));
+    final cumulative = _readU32BE(bytes, 0);
+    final mask = _readU32BE(bytes, 4);
+    final extra = <int>[];
+    // 向后兼容：旧版 ACK 只有 8 字节；新版最多 4 个掩码字（20 字节），多余字节忽略
+    final totalWords = ((bytes.length - 4) ~/ 4).clamp(1, 4);
+    for (var i = 1; i < totalWords; i++) {
+      extra.add(_readU32BE(bytes, 4 + i * 4));
+    }
+    return CdAck(cumulative, mask, extra);
   }
 }
 

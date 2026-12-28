@@ -13,6 +13,7 @@ import 'core/protocol.dart';
 import 'transport/direct_link.dart';
 import 'transport/mqtt_signaling.dart';
 import 'transport/transfer.dart';
+import 'ui/terminal_intro.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,7 +21,10 @@ void main() {
 }
 
 class CryptDropApp extends StatelessWidget {
-  const CryptDropApp({super.key});
+  const CryptDropApp({super.key, this.showIntro});
+
+  /// null = 桌面端自动播放终端开机动画；false 跳过（测试/移动端）；true 强制播放
+  final bool? showIntro;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +42,7 @@ class CryptDropApp extends StatelessWidget {
         fontFamily: 'Segoe UI',
       ),
       themeMode: ThemeMode.system,
-      home: const HomePage(),
+      home: CdIntroGate(enabled: showIntro, child: const HomePage()),
     );
   }
 }

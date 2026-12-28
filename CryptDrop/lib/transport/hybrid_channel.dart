@@ -46,6 +46,9 @@ class CdHybridChannel implements CdSignalingTransport {
   /// 公网中继实际连上的地址
   String? get activeBrokerUrl => mqtt.activeBrokerUrl;
 
+  /// 当前是否走同一局域网内的 TCP 直连通道（可靠、无 64KB UDP 分片丢包问题）
+  bool get lanActive => identical(_active, lan) && lan.connected;
+
   @override
   Future<void> connect() async {
     _closed = false;

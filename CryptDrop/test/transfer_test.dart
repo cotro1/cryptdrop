@@ -433,6 +433,14 @@ void main() {
     await _runLanDirectE2E(Uint8List(0), 'lan_empty.bin');
   }, timeout: const Timeout(Duration(seconds: 60)));
 
+  test('E2E 局域网直连大文件（启用 64 包大窗口 + 多 isolate 并行加解密）', () async {
+    final data = Uint8List(8 * 1024 * 1024);
+    for (var i = 0; i < data.length; i += 61) {
+      data[i] = (i * 13 + 9) & 0xFF;
+    }
+    await _runLanDirectE2E(data, 'lan_big.bin');
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
   test(
     'E2E 公网（公共 MQTT 中继 CD3 邀请码，零配置）',
     () async {

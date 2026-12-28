@@ -51,6 +51,9 @@ class CdTransfer {
   final void Function(String) onLog;
   final void Function(String savedPath)? onFileSaved;
 
+  /// 超过该大小启用大窗口 + 并 encrypt/decrypt 工作池（512KB，8 个 64KB 分片）
+  static const int highThroughputThreshold = 512 * 1024;
+
   late final String peerId;
   late final CdLocalParams localParams;
   late final CdUdpLink udp;
@@ -114,6 +117,15 @@ class CdTransfer {
   DateTime? _transferStartedAt;
   double _speedBps = 0;
   int? _etaSeconds;
+  DateTime _lastProgressEmit = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 大文件时把进度刷新节流到 ~12fps，避免每 64KB setState 一次拖慢主 isolate
+  bool _shouldEmitProgress() {
+    final now = DateTime.now();
+    if (now.difference(_lastProgressEmit).inMilliseconds < 80) return false;
+    _lastProgressEmit = now;
+    return true;
+  }
 
   CdTransferState _state = CdTransferState.connecting;
   CdLinkType _link = CdLinkType.none;
@@ -296,6 +308,7 @@ class CdTransfer {
       'role': isSender ? 'sender' : 'receiver',
       'candidates': _localCandidates,
       'name': deviceName,
+      'caps': CdProto.capsV2,
     }, _peerId!);
     _emit(state: CdTransferState.handshaking, message: '正在协商加密密钥与 P2P 打洞...');
   }
@@ -418,6 +431,9 @@ class CdTransfer {
       _session = session;
       _channel = udp.attachChannel(session, _routeRaw);
       _channel!.onFatal = (msg) => _fail(msg);
+      final remoteCaps = (_remoteHello!['caps'] as List?)?.whereType<String>().toSet() ?? const <String>{};
+      // 只有对端也支持分片时才启用 UDP 应用层分片；旧版对端继续收原始大包
+      udp.fragmentOutgoing = remoteCaps.contains('frag');
       final linkLabel = session.sas != null ? '安全码 ${session.sas}' : '指纹 ${session.fingerprint.substring(0, 12)}';
       onLog('端到端加密已就绪：$linkLabel');
       _emit(
@@ -437,10 +453,22 @@ class CdTransfer {
 
   void _routeRaw(Uint8List raw) {
     if (_stopped || _peerId == null) return;
+    final sig = _signalingOrNull;
+    if (sig == null) return;
+    // 局域网直连已经有可靠的 TCP 通道（CdDirectChannel）时优先走 TCP：
+    // 避免 64KB 巨型 UDP 包被 IP 分片后在路由器/Wi-Fi 上大量丢包，导致大文件重传超时。
+    if (sig is CdDirectChannel && sig.connected) {
+      sig.relay(raw, _peerId!);
+      return;
+    }
+    if (sig is CdHybridChannel && sig.lanActive) {
+      sig.relay(raw, _peerId!);
+      return;
+    }
     if (udp.isP2p) {
       udp.sendToPeer(raw);
     } else {
-      signaling.relay(raw, _peerId!);
+      sig.relay(raw, _peerId!);
     }
   }
 
@@ -466,6 +494,11 @@ class CdTransfer {
       return;
     }
     final size = await file.length();
+    if (size >= highThroughputThreshold) {
+      // 用户还在选是否接收时后台就把加密工作池拉起来，省掉开始传输的等待
+      _channel?.enableHighThroughput();
+      unawaited(_channel?.enablePool());
+    }
     _emit(state: CdTransferState.waitingAccept, message: '正在计算文件校验和...', total: size);
     final sha = await _computeSha256(file);
     final chunks = (size + CdProto.maxPlainChunk - 1) ~/ CdProto.maxPlainChunk;
@@ -546,12 +579,18 @@ class CdTransfer {
   Future<void> _startSendingFile() async {
     if (_channel == null || filePath == null || _offer == null || !isSender) return;
     final total = _offer!['size'] as int;
+    if (total >= highThroughputThreshold) {
+      _channel!.enableHighThroughput();
+      // 已提前启动则立即返回；否则等最多 5 秒，真起不来会静默回退到主 isolate 加密
+      await _channel!.enablePool();
+    }
     _transferStartedAt = DateTime.now();
     _speedBps = 0;
     _etaSeconds = null;
+    _lastProgressEmit = DateTime.fromMillisecondsSinceEpoch(0);
     _emit(
       state: CdTransferState.transferring,
-      message: '正在加密发送...',
+      message: '正在多线程加密发送...',
       transferred: 0,
       total: total,
     );
@@ -567,6 +606,7 @@ class CdTransfer {
             if (bytes.isEmpty) break;
             if (_sentChunks >= _totalChunks) break; // 文件在发送途中变长，按 offer 的分片数为准
             final isLast = _sentChunks + 1 >= _totalChunks;
+            // send() 只等待窗口空位并排队加密，读文件/排队可以持续流水线推进
             await _channel!.send(
               CdProto.typeData,
               bytes,
@@ -574,7 +614,7 @@ class CdTransfer {
             );
             _sentChunks++;
             _sentBytes += bytes.length;
-            if (_sentChunks % 2 == 0 || isLast) {
+            if (isLast || _shouldEmitProgress()) {
               _emit(transferred: _sentBytes, total: total);
             }
           }
@@ -613,6 +653,10 @@ class CdTransfer {
         _offer = decoded;
         _finalFileName = CdUtil.safeFileName(decoded['name'] as String?);
         final size = decoded['size'] as int;
+        if (size >= highThroughputThreshold) {
+          _channel?.enableHighThroughput();
+          unawaited(_channel?.enablePool());
+        }
         _emit(
           state: CdTransferState.waitingAccept,
           message: '收到文件请求：$_finalFileName (${CdUtil.prettySize(size)})',
@@ -632,13 +676,16 @@ class CdTransfer {
     await _outFile!.writeFrom(plaintext);
     _receivedBytes += plaintext.length;
     _receivedChunks++;
-    _emit(
-      state: CdTransferState.transferring,
-      message: '接收中 ${CdUtil.prettySize(_receivedBytes)} / ${CdUtil.prettySize(_offer?['size'] ?? 0)}',
-      transferred: _receivedBytes,
-      total: _offer?['size'] as int?,
-    );
-    if (_receivedChunks >= _expectedChunks) {
+    final done = _receivedChunks >= _expectedChunks;
+    if (done || _shouldEmitProgress()) {
+      _emit(
+        state: CdTransferState.transferring,
+        message: '接收中 ${CdUtil.prettySize(_receivedBytes)} / ${CdUtil.prettySize(_offer?['size'] ?? 0)}',
+        transferred: _receivedBytes,
+        total: _offer?['size'] as int?,
+      );
+    }
+    if (done) {
       await _finishReceiving();
     }
   }
@@ -760,7 +807,16 @@ class CdTransfer {
     _stopped = true;
     onLog(msg);
     _emit(state: CdTransferState.failed, message: msg);
-    if (_started) _cleanup();
+    if (_started) {
+      // 让对端尽快知道本端失败/校验不匹配，不必傻等重传超时
+      try {
+        final sig = _signalingOrNull;
+        if (sig != null && sig.connected && _peerId != null) {
+          sig.signal({'k': 'cancel'}, _peerId!);
+        }
+      } catch (_) {}
+      _cleanup();
+    }
   }
 
   Future<void> _cleanup() async {

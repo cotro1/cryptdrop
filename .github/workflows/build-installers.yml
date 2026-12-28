@@ -70,3 +70,51 @@ jobs:
           name: ios-unsigned-ipa
           path: release/CryptDrop-*/*.ipa
           if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.27.4
+          channel: stable
+          cache: true
+
+      - name: Build Windows desktop
+        shell: pwsh
+        run: |
+          Push-Location CryptDrop
+          flutter pub get
+          flutter build windows --release
+          Pop-Location
+
+      - name: Build silent signaling daemon
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install websockets pyinstaller
+          python -m PyInstaller --onefile --windowed --name CryptDrop-SignalingDaemon --noconfirm --workpath signaling/build/daemon --specpath signaling/build/daemon --distpath signaling/dist signaling/signaling_server.py
+
+      - name: Package 7z
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path CryptDrop/pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          $rel = "CryptDrop/build/windows/x64/runner/Release"
+          Copy-Item "signaling/dist/CryptDrop-SignalingDaemon.exe" "$rel/CryptDrop-SignalingDaemon.exe" -Force
+          $stage = Join-Path $PWD "stage\CryptDrop-Windows-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "$rel/*" $stage -Recurse -Force
+          $out = Join-Path $PWD "release\CryptDrop-$ver"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Push-Location stage
+          & "C:\Program Files\7-Zip\7z.exe" a -t7z (Join-Path $out "CryptDrop-Windows-x64.7z") "CryptDrop-Windows-x64"
+          Pop-Location
+          Get-ChildItem $out | Select-Object Name,Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-7z
+          path: release/CryptDrop-*/CryptDrop-Windows-x64.7z
+          if-no-files-found: error

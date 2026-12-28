@@ -38,14 +38,14 @@
 | `.github/workflows/build-installers.yml` | GitHub Actions：云端 Linux + iOS 构建，工件上传到 CI Artifacts（源仓库 `cotro1/cryptdrop`） |
 | `release/CryptDrop-1.1.3/` | 本版本全部程序主体 |
 
-> **各端状态（1.1.2）**
+> **各端状态（1.1.3）**
 >
 > | 平台 | 状态 | 产物 / 验证 |
 > | --- | --- | --- |
-> | Windows x64 | ✅ 已出包 | `CryptDrop-Windows-Setup.exe`、`CryptDrop-Windows-x64.zip`、已解包可直接运行的 `CryptDrop-Windows-x64\` 文件夹（本机构建，`cryptdrop.exe` 版本资源 1.1.2+4；已与 Android 1.1.2 完成端到端联调） |
-> | Android | ✅ 已出包 | universal + 3 个分架构 APK（本机构建，release 密钥签名，v1+v2 签名校验通过）。**已在 x86_64 Android 14 模拟器实测**：安装、启动、界面渲染、系统文件选择器正常；与 Windows 客户端完成端到端收发，接收文件保存到系统 `下载/CryptDrop/`，同名自动 `名称 (1).ext`；arm64 真机尚未实测 |
-> | Linux x64 | ✅ 已出包 | `.deb` / `.AppImage` / `.tar.gz`（GitHub Actions `ubuntu-22.04` 构建，Flutter 3.27.4；`.deb` 为 xz 压缩，兼容 Debian 11 / Ubuntu 20.04+） |
-> | iOS | ✅ 已出包（免签名） | `CryptDrop-iOS-1.1.2-unsigned.ipa`（GitHub Actions `macos-15-intel` + Xcode 构建）。**未签名**，真机安装需 Apple ID 重签；App Store / TestFlight 分发需 Apple Developer 证书：`TEAM_ID=xxx bash scripts/build_ios.sh signed` |
+> | Windows x64 | ✅ 已出包 | `CryptDrop-Windows-Setup.exe`、`CryptDrop-Windows-x64.zip`、已解包可直接运行的 `CryptDrop-Windows-x64\` 文件夹（本机构建，含 `CryptDrop-SignalingDaemon.exe`；已做双实例实机联调：CD3 邀请码 → 接收方粘贴 → 6 位安全码一致 → 接受并保存 → SHA-256 一致，详见下方 1.1.3 说明） |
+> | Android | ✅ 已出包 | universal + 3 个分架构 APK（本机构建，release 密钥 `CN=CryptDrop` 签名校验通过，`versionCode=5 / versionName=1.1.3`；测试 32 项通过）。本轮未重跑 Android 模拟器/真机联调（UI 与传输逻辑与 Windows 同源） |
+> | Linux x64 | ✅ 已出包 | `.deb`（`cryptdrop_1.1.3_amd64.deb`）/ `.AppImage` / `.tar.gz`（GitHub Actions `ubuntu-22.04` 构建，Flutter 3.27.4；`version.json` 为 1.1.3 build 5；未做 Linux 桌面实机运行测试） |
+> | iOS | ✅ 已出包（免签名） | `CryptDrop-iOS-1.1.3-unsigned.ipa`（GitHub Actions `macos-15-intel` + Xcode 构建）。**未签名**，真机安装需 Apple ID 重签；App Store / TestFlight 分发需 Apple Developer 证书：`TEAM_ID=xxx bash scripts/build_ios.sh signed`；未做 iOS 真机运行测试 |
 >
 > 说明：本机是 Windows，iOS 与 Linux 原生安装包无法本地交叉编译（WSL 被安全策略禁用、无 Docker），因此由 GitHub Actions 的 macOS / Ubuntu runner 云端构建。
 

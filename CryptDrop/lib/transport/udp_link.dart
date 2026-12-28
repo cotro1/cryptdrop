@@ -54,8 +54,11 @@ class CdUdpLink {
     final candidates = <String>[];
     final pub = await _discoverPublicEndpoint();
     if (pub != null) {
-      candidates.add(pub.toString());
-      onLog('STUN 公网候选: $pub');
+      final pubAddr = pub['address'] as InternetAddress;
+      final pubPort = pub['port'] as int;
+      final pubText = '${pubAddr.address}:$pubPort';
+      candidates.add(pubText);
+      onLog('STUN 公网候选: $pubText');
     } else {
       onLog('STUN 未返回公网候选（可能处于受限网络），将尝试内网/打洞');
     }
@@ -69,8 +72,29 @@ class CdUdpLink {
     final socket = _socket;
     if (socket == null) return null;
     for (final server in stunServers) {
-      final ep = CdEndpoint.parse(server.trim());
-      if (ep == null) continue;
+      final s = server.trim();
+      final idx = s.lastIndexOf(':');
+      if (idx <= 0) continue;
+      final host = s.substring(0, idx);
+      final port = int.tryParse(s.substring(idx + 1));
+      if (port == null || port < 1 || port > 65535) continue;
+      // STUN 服务器通常写域名（stun.l.google.com:19302），InternetAddress() 只接受 IP 字面量，需先解析 DNS
+      final InternetAddress addr;
+      try {
+        final ip = InternetAddress.tryParse(host);
+        if (ip != null) {
+          addr = ip;
+        } else {
+          final list = await InternetAddress.lookup(host).timeout(const Duration(seconds: 3));
+          final v4 = list.where((a) => a.type == InternetAddressType.IPv4).toList();
+          if (v4.isEmpty) continue;
+          addr = v4.first;
+        }
+      } catch (e) {
+        onLog('STUN 服务器 $server 解析失败: $e');
+        continue;
+      }
+      final ep = CdEndpoint(addr, port);
       final txId = CdUtil.randomBytes(12);
       _stunTxId = txId;
       _stunWaiter = Completer<Map<String, dynamic>?>();

@@ -479,14 +479,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _safe_print(*args: Any, **kwargs: Any) -> None:
+    """Windowed (no-console) builds have no stdout; printing must never crash the server."""
+    out = sys.stdout
+    if out is None:
+        return
+    try:
+        print(*args, file=out, **kwargs)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
 def print_banner(host: str, port: int, example_room: str) -> None:
-    print("=" * 66, flush=True)
-    print("  CryptDrop Signaling Server  (protocol v1)", flush=True)
-    print(f"  WebSocket : ws://{host}:{port}{WS_PATH}   (also accepts /)", flush=True)
-    print(f"  Health    : http://{host}:{port}{HEALTH_PATH}", flush=True)
-    print(f"  Example room code: {example_room}", flush=True)
-    print("  Ctrl+C to stop", flush=True)
-    print("=" * 66, flush=True)
+    _safe_print("=" * 66, flush=True)
+    _safe_print("  CryptDrop Signaling Server  (protocol v1)", flush=True)
+    _safe_print(f"  WebSocket : ws://{host}:{port}{WS_PATH}   (also accepts /)", flush=True)
+    _safe_print(f"  Health    : http://{host}:{port}{HEALTH_PATH}", flush=True)
+    _safe_print(f"  Example room code: {example_room}", flush=True)
+    _safe_print("  Ctrl+C to stop", flush=True)
+    _safe_print("=" * 66, flush=True)
 
 
 async def run(cfg: Config) -> None:
@@ -515,12 +526,17 @@ async def run(cfg: Config) -> None:
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s [signaling] %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
+    if sys.stderr is None:
+        # Windowed/silent build: no console; drop log output instead of failing on writes.
+        logging.basicConfig(level=logging.CRITICAL + 1, handlers=[logging.NullHandler()])
+    else:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s %(levelname)s [signaling] %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
     args = parse_args()
     cfg = Config.from_file(args.config) if args.config else Config()
     if args.host is not None:
@@ -531,7 +547,7 @@ def main() -> int:
         cfg.validate()
         asyncio.run(run(cfg))
     except KeyboardInterrupt:
-        print("\nShutting down gracefully...", flush=True)
+        _safe_print("\nShutting down gracefully...", flush=True)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         log.error("startup failed: %s", exc)
         return 1

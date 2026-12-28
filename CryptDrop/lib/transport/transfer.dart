@@ -10,12 +10,31 @@ import 'package:path_provider/path_provider.dart';
 import '../core/platform_storage.dart';
 import '../core/protocol.dart';
 import '../core/session.dart';
+import 'direct_link.dart';
+import 'hybrid_channel.dart';
+import 'mqtt_signaling.dart';
 import 'signaling.dart';
 import 'udp_link.dart';
 
 /// 一次文件传输会话的完整编排：信令握手 -> P2P 打洞/中继 -> 加密传输 -> 校验
 class CdTransfer {
   final CdKeyMode mode;
+  /// 「傻瓜模式」局域网直连：不用信令服务器，靠 UDP 广播发现 + TCP 直连交换握手
+  final bool direct;
+  /// 直连接收端要连的发送方地址（来自局域网发现）
+  final String? directHost;
+  final int? directPort;
+
+  /// 公网模式：公共中继地址列表（空 = 不使用公网中继）；[direct] 为 true 时两者同时开启（混合）
+  final List<String> brokerUrls;
+
+  /// 公网会合主题的一次性随机令牌（与邀请码一起传递）
+  final String mqttToken;
+
+  /// 公共中继就绪时回调实际连上的地址（用于生成 CD3 邀请码）
+  final void Function(String brokerUrl)? onBrokerReady;
+
+  static const String lanMagic = CdLanDiscovery.magic;
   final String serverUrl;
   final String room;
   final String password;
@@ -35,12 +54,30 @@ class CdTransfer {
   late final String peerId;
   late final CdLocalParams localParams;
   late final CdUdpLink udp;
-  late final CdSignaling signaling;
+  late final CdSignalingTransport signaling;
 
   CdCryptoSession? _session;
   CdReliableChannel? _channel;
 
   String? get fingerprint => _session?.fingerprint;
+
+  /// 发送端局域网直连监听端口（用于生成 CD2 兜底邀请码）
+  int? get directListenPort {
+    final s = _signalingOrNull;
+    if (s is CdDirectChannel) return s.listenPort;
+    if (s is CdHybridChannel) return s.lan.listenPort;
+    return null;
+  }
+
+  /// 实际连上的公共中继地址（用于生成 CD3 邀请码）
+  String? get brokerUrlInUse {
+    final s = _signalingOrNull;
+    if (s is CdMqttSignaling) return s.activeBrokerUrl;
+    if (s is CdHybridChannel) return s.activeBrokerUrl;
+    return null;
+  }
+
+  CdSignalingTransport? get _signalingOrNull => _started ? signaling : null;
 
   /// 对端在 hello 里自报的设备名（仅用于界面展示，属于公开元数据）
   String? get remoteDeviceName => _remoteHello?['name'] as String?;
@@ -81,7 +118,13 @@ class CdTransfer {
 
   CdTransfer({
     required this.mode,
-    required this.serverUrl,
+    this.serverUrl = '',
+    this.direct = false,
+    this.directHost,
+    this.directPort,
+    this.brokerUrls = const [],
+    this.mqttToken = '',
+    this.onBrokerReady,
     required this.room,
     required this.password,
     required this.pskBase32,
@@ -152,19 +195,83 @@ class CdTransfer {
     udp.onPunchTimeout = () {
       onLog('UDP 打洞超时，继续使用加密中继通道');
     };
-    signaling = CdSignaling(
-      hostUrl: serverUrl,
-      room: room,
-      peerId: peerId,
-      deviceName: deviceName,
-      onMessage: _onSignalMessage,
-      onStatus: (s) {
-        onLog(s);
-        if (!_stopped) _emit(message: s);
-      },
-    );
+    int? advertisedSize;
+    if (direct && isSender && filePath != null) {
+      try {
+        advertisedSize = await File(filePath!).length();
+      } catch (_) {}
+    }
+    void status(String s) {
+      onLog(s);
+      if (!_stopped) _emit(message: s);
+    }
 
-    _emit(state: CdTransferState.connecting, message: '正在连接信令服务器...');
+    if (brokerUrls.isNotEmpty) {
+      final mqttCh = CdMqttSignaling(
+        room: room,
+        token: mqttToken,
+        peerId: peerId,
+        deviceName: deviceName,
+        brokers: brokerUrls,
+        onMessage: _onSignalMessage,
+        onStatus: status,
+        onBrokerReady: onBrokerReady,
+      );
+      if (direct) {
+        // 发送端：局域网直连（广播 + TCP 监听）与公网中继同时在线，哪条先接通走哪条
+        final lanCh = CdDirectChannel(
+          isSender: isSender,
+          room: room,
+          peerId: peerId,
+          deviceName: deviceName,
+          directHost: directHost,
+          directPort: directPort,
+          size: advertisedSize,
+          onMessage: _onSignalMessage,
+          onStatus: status,
+        );
+        signaling = CdHybridChannel(
+          lan: lanCh,
+          mqtt: mqttCh,
+          onMessage: _onSignalMessage,
+          onStatus: status,
+          onBrokerReady: onBrokerReady,
+        );
+      } else {
+        signaling = mqttCh;
+      }
+    } else if (direct) {
+      signaling = CdDirectChannel(
+        isSender: isSender,
+        room: room,
+        peerId: peerId,
+        deviceName: deviceName,
+        directHost: directHost,
+        directPort: directPort,
+        size: advertisedSize,
+        onMessage: _onSignalMessage,
+        onStatus: status,
+      );
+    } else {
+      signaling = CdSignaling(
+        hostUrl: serverUrl,
+        room: room,
+        peerId: peerId,
+        deviceName: deviceName,
+        onMessage: _onSignalMessage,
+        onStatus: status,
+      );
+    }
+
+    final String initMsg;
+    if (brokerUrls.isNotEmpty) {
+      initMsg = direct ? '正在开启局域网直连并连接公网中继（无需自建服务器）...' : '正在连接公共中继（无需自建服务器）...';
+    } else if (direct) {
+      initMsg = isSender ? '正在开启局域网直连（无需服务器）...' : '正在连接发送方...';
+    } else {
+      initMsg = '正在连接信令服务器...';
+    }
+    _emit(state: CdTransferState.connecting, message: initMsg);
     udp.onDelivered = _onDelivered;
     final candidates = await udp.start();
     _localCandidates = candidates;
@@ -204,7 +311,7 @@ class CdTransfer {
         break;
 
       case 'error':
-        _fail('信令错误: ${msg['msg']}');
+        _fail((direct || brokerUrls.isNotEmpty) ? '${msg['msg']}' : '信令错误: ${msg['msg']}');
         break;
 
       case 'signal':

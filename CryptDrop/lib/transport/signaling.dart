@@ -5,8 +5,22 @@ import 'dart:typed_data';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+/// 信令通道抽象：WebSocket 信令服务器（[CdSignaling]）与同局域网 TCP 直连（`CdDirectChannel`）都实现它，
+/// 传输状态机 `CdTransfer` 只依赖这个接口，因此可以完全脱离服务器运行。
+abstract class CdSignalingTransport {
+  bool get connected;
+
+  Future<void> connect();
+
+  void signal(Map<String, dynamic> data, String to);
+
+  void relay(Uint8List encryptedPacket, String to);
+
+  Future<void> close();
+}
+
 /// 信令服务器 WebSocket 客户端（只传输握手元数据与密文中继）
-class CdSignaling {
+class CdSignaling implements CdSignalingTransport {
   final String hostUrl; // e.g. ws://1.2.3.4:8787
   final String room;
   final String peerId;
@@ -39,8 +53,10 @@ class CdSignaling {
   }
 
   /// 只有 WebSocket 握手真正完成后才算已连接
+  @override
   bool get connected => _ready && _channel != null;
 
+  @override
   Future<void> connect() async {
     _closed = false;
     _open();
@@ -132,10 +148,12 @@ class CdSignaling {
     } catch (_) {}
   }
 
+  @override
   void signal(Map<String, dynamic> data, String to) {
     send({'t': 'signal', 'room': room, 'to': to, 'data': data});
   }
 
+  @override
   void relay(Uint8List encryptedPacket, String to) {
     _relaySeq++;
     send({
@@ -147,6 +165,7 @@ class CdSignaling {
     });
   }
 
+  @override
   Future<void> close() async {
     _closed = true;
     _ready = false;

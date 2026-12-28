@@ -24,9 +24,26 @@ if not exist "%REL%\cryptdrop.exe" (
   exit /b 1
 )
 
+rem 内置静默信令守护程序：傻瓜模式「发送文件」自动拉起（放在 cryptdrop.exe 同目录）
+set "DAEMON=%~dp0..\signaling\dist\CryptDrop-SignalingDaemon.exe"
+if not exist "%DAEMON%" (
+  echo [ERROR] 缺少 %DAEMON%，请先运行 signaling\build_exe.bat
+  exit /b 1
+)
+copy /Y "%DAEMON%" "%REL%\CryptDrop-SignalingDaemon.exe" >nul
+if errorlevel 1 exit /b 1
+
 7z a -tzip "%OUT%\CryptDrop-Windows-x64.zip" "%REL%\*" >nul
 if errorlevel 1 exit /b 1
 copy /b "C:/Program Files/7-Zip/7z.sfx" + "%~dp0sfx_config.txt" + "%OUT%\CryptDrop-Windows-x64.zip" "%OUT%\CryptDrop-Windows-Setup.exe" >nul
+
+rem 同时输出解包好的便携目录，解压即用
+set "PORTABLE=%OUT%\CryptDrop-Windows-x64"
+if exist "%PORTABLE%" rmdir /S /Q "%PORTABLE%"
+xcopy "%REL%" "%PORTABLE%\" /E /I /Y >nul
+if errorlevel 1 exit /b 1
+
 echo [OK] %OUT%\CryptDrop-Windows-Setup.exe
 echo [OK] %OUT%\CryptDrop-Windows-x64.zip
+echo [OK] %PORTABLE%\cryptdrop.exe
 endlocal

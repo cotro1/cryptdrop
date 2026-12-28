@@ -22,7 +22,8 @@ class CdStun {
 
   static bool isStunResponse(Uint8List data, Uint8List txId) {
     if (data.length < 20) return false;
-    if ((data[0] & 0xC0) != 0x80) return false; // response class
+    // RFC 5389：Binding Success Response 的 message type 为 0x0101
+    if (data[0] != 0x01 || data[1] != 0x01) return false;
     if (data[4] != 0x21 || data[5] != 0x12 || data[6] != 0xA4 || data[7] != 0x42) return false;
     for (var i = 0; i < 12; i++) {
       if (data[8 + i] != txId[i]) return false;

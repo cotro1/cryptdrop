@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cryptdrop/core/invite.dart';
 import 'package:cryptdrop/core/platform_storage.dart';
 import 'package:cryptdrop/core/protocol.dart';
+import 'package:cryptdrop/transport/direct_link.dart';
+import 'package:cryptdrop/transport/mqtt_signaling.dart';
 import 'package:cryptdrop/transport/transfer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -172,6 +175,201 @@ Future<void> _runE2E(
   }
 }
 
+
+/// 去中心化局域网直连 E2E：无信令服务器，靠 UDP 广播发现发送端 + TCP 直连交换握手
+Future<void> _runLanDirectE2E(Uint8List data, String fileName) async {
+  final tempDir = await Directory.systemTemp.createTemp('cryptdrop_lan_');
+  final srcFile = File('${tempDir.path}${Platform.pathSeparator}$fileName');
+  await srcFile.writeAsBytes(data);
+  final dstDir = Directory('${tempDir.path}${Platform.pathSeparator}recv');
+  await dstDir.create();
+
+  final browser = CdLanBrowser();
+  addTearDown(browser.stop);
+  final started = await browser.start();
+  expect(started, isTrue, reason: '接收端应能监听局域网发现端口：${browser.error}');
+
+  final room = CdUtil.generateRoom();
+  CdProgress? senderFinal;
+  CdProgress? receiverFinal;
+  String? savedPath;
+  final senderDone = Completer<void>();
+  final receiverDone = Completer<void>();
+
+  final sender = CdTransfer(
+    mode: CdKeyMode.ecdh,
+    password: '',
+    pskBase32: '',
+    direct: true,
+    room: room,
+    deviceName: 'LanSender',
+    isSender: true,
+    filePath: srcFile.path,
+    onProgress: (p) {
+      if (p.state == CdTransferState.success ||
+          p.state == CdTransferState.failed ||
+          p.state == CdTransferState.cancelled) {
+        senderFinal = p;
+        if (!senderDone.isCompleted) senderDone.complete();
+      }
+    },
+    onLog: (_) {},
+  );
+
+  CdTransfer? receiver;
+  try {
+    await sender.start();
+    // 等待广播信标被接收端发现
+    CdLanBeacon? found;
+    for (var i = 0; i < 50; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      final match = browser.beacons.where((b) => b.room == room).toList();
+      if (match.isNotEmpty) {
+        found = match.first;
+        break;
+      }
+    }
+    expect(found, isNotNull, reason: '接收端应通过 UDP 广播发现发送端');
+    expect(found!.name, 'LanSender');
+    expect(found.size, data.length);
+    expect(sender.directListenPort, isNotNull);
+
+    receiver = CdTransfer(
+      mode: CdKeyMode.ecdh,
+    password: '',
+    pskBase32: '',
+      direct: true,
+      directHost: found.host,
+      directPort: found.port,
+      room: found.room,
+      deviceName: 'LanReceiver',
+      isSender: false,
+      saveDir: dstDir.path,
+      onProgress: (p) {
+        if (p.state == CdTransferState.waitingAccept) receiver!.acceptFile();
+        if (p.state == CdTransferState.success ||
+            p.state == CdTransferState.failed ||
+            p.state == CdTransferState.cancelled) {
+          receiverFinal = p;
+          if (!receiverDone.isCompleted) receiverDone.complete();
+        }
+      },
+      onLog: (_) {},
+      onFileSaved: (path) => savedPath = path,
+    );
+    await receiver.start();
+
+    await Future.any([
+      Future.wait([senderDone.future, receiverDone.future]),
+      Future<void>.delayed(const Duration(seconds: 40)).then((_) => throw TimeoutException('LAN direct transfer timeout')),
+    ]);
+    expect(senderFinal?.state, CdTransferState.success, reason: 'sender: ${senderFinal?.message}');
+    expect(receiverFinal?.state, CdTransferState.success, reason: 'receiver: ${receiverFinal?.message}');
+    expect(savedPath, isNotNull);
+    expect(await File(savedPath!).readAsBytes(), data);
+    expect(senderFinal?.sas, receiverFinal?.sas);
+  } finally {
+    await sender.cancel();
+    await receiver?.cancel();
+    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+  }
+}
+
+/// 公网（公共 MQTT 中继，零配置）E2E：发送端 = 混合通道（局域网 + 公网），接收端凭 CD3 邀请码经公网中继会合
+Future<void> _runPublicRelayE2E(Uint8List data, String fileName) async {
+  final tempDir = await Directory.systemTemp.createTemp('cryptdrop_pub_');
+  final srcFile = File('${tempDir.path}${Platform.pathSeparator}$fileName');
+  await srcFile.writeAsBytes(data);
+  final dstDir = Directory('${tempDir.path}${Platform.pathSeparator}recv');
+  await dstDir.create();
+
+  final room = CdUtil.generateRoom();
+  final token = CdUtil.randomHex(8);
+  String? brokerInUse;
+  CdProgress? senderFinal;
+  CdProgress? receiverFinal;
+  String? savedPath;
+  final senderDone = Completer<void>();
+  final receiverDone = Completer<void>();
+
+  final sender = CdTransfer(
+    mode: CdKeyMode.ecdh,
+    password: '',
+    pskBase32: '',
+    direct: true,
+    brokerUrls: CdMqttSignaling.defaultBrokers,
+    mqttToken: token,
+    room: room,
+    deviceName: 'PublicSender',
+    isSender: true,
+    filePath: srcFile.path,
+    onBrokerReady: (u) => brokerInUse = u,
+    onProgress: (p) {
+      if (p.state == CdTransferState.success ||
+          p.state == CdTransferState.failed ||
+          p.state == CdTransferState.cancelled) {
+        senderFinal = p;
+        if (!senderDone.isCompleted) senderDone.complete();
+      }
+    },
+    onLog: (_) {},
+  );
+
+  CdTransfer? receiver;
+  try {
+    await sender.start();
+    for (var i = 0; i < 100 && brokerInUse == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    expect(brokerInUse, isNotNull, reason: '发送端应能连上公共中继');
+    expect(sender.brokerUrlInUse, brokerInUse);
+
+    // 模拟「把邀请码发给对方 → 对方粘贴解析」
+    final invite = CdInvite.buildMqtt(room: room, token: token, brokerUrl: brokerInUse!);
+    final parsed = CdInvite.tryParse(invite);
+    expect(parsed, isNotNull);
+    expect(parsed!.isMqtt, isTrue);
+
+    receiver = CdTransfer(
+      mode: CdKeyMode.ecdh,
+    password: '',
+    pskBase32: '',
+      brokerUrls: <String>[parsed.brokerUrl!],
+      mqttToken: parsed.token!,
+      room: parsed.room,
+      deviceName: 'PublicReceiver',
+      isSender: false,
+      saveDir: dstDir.path,
+      onProgress: (p) {
+        if (p.state == CdTransferState.waitingAccept) receiver!.acceptFile();
+        if (p.state == CdTransferState.success ||
+            p.state == CdTransferState.failed ||
+            p.state == CdTransferState.cancelled) {
+          receiverFinal = p;
+          if (!receiverDone.isCompleted) receiverDone.complete();
+        }
+      },
+      onLog: (_) {},
+      onFileSaved: (path) => savedPath = path,
+    );
+    await receiver.start();
+
+    await Future.any([
+      Future.wait([senderDone.future, receiverDone.future]),
+      Future<void>.delayed(const Duration(seconds: 60)).then((_) => throw TimeoutException('Public relay transfer timeout')),
+    ]);
+    expect(senderFinal?.state, CdTransferState.success, reason: 'sender: ${senderFinal?.message}');
+    expect(receiverFinal?.state, CdTransferState.success, reason: 'receiver: ${receiverFinal?.message}');
+    expect(savedPath, isNotNull);
+    expect(await File(savedPath!).readAsBytes(), data);
+    expect(senderFinal?.sas, receiverFinal?.sas);
+  } finally {
+    await sender.cancel();
+    await receiver?.cancel();
+    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -222,6 +420,33 @@ void main() {
     expect(publishedSource, isNotNull);
     expect(File(publishedSource!).existsSync(), isFalse, reason: '发布后应删除临时文件');
   }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('E2E 局域网直连（无信令服务器：UDP 广播发现 + TCP 直连）', () async {
+    final data = Uint8List(150 * 1024);
+    for (var i = 0; i < data.length; i++) {
+      data[i] = (i * 17 + 11) & 0xFF;
+    }
+    await _runLanDirectE2E(data, 'lan_payload.bin');
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('E2E 局域网直连空文件', () async {
+    await _runLanDirectE2E(Uint8List(0), 'lan_empty.bin');
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test(
+    'E2E 公网（公共 MQTT 中继 CD3 邀请码，零配置）',
+    () async {
+      final data = Uint8List(150 * 1024);
+      for (var i = 0; i < data.length; i++) {
+        data[i] = (i * 23 + 7) & 0xFF;
+      }
+      await _runPublicRelayE2E(data, 'public_payload.bin');
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+    skip: Platform.environment['CRYPTDROP_NET_TEST'] == '1'
+        ? false
+        : '需联网访问公共中继，设 CRYPTDROP_NET_TEST=1 后运行',
+  );
 
   test('E2E 口令不一致时接收方明确失败并提示（不再静默卡住）', () async {
     final data = Uint8List(4096);

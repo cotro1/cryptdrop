@@ -165,6 +165,24 @@ class CdUtil {
   static String normalizeRoom(String s) =>
       s.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 
+  /// 把用户输入的信令地址整理成 `ws://host[:port][/path]` 或 `wss://...`；
+  /// 空或不合法返回空串。`http(s)://` 自动转成 `ws(s)://`。
+  static String normalizeServerUrl(String input) {
+    var s = input.trim();
+    if (s.isEmpty) return '';
+    s = s.replaceFirst(RegExp(r'^https://', caseSensitive: false), 'wss://');
+    s = s.replaceFirst(RegExp(r'^http://', caseSensitive: false), 'ws://');
+    if (!s.contains('://')) s = 'ws://$s';
+    s = s.replaceAll(RegExp(r'\s+'), '');
+    s = s.replaceAll(RegExp(r'/+$'), '');
+    final u = Uri.tryParse(s);
+    if (u == null || u.host.isEmpty) return '';
+    if (u.scheme != 'ws' && u.scheme != 'wss') return '';
+    final port = u.hasPort ? ':${u.port}' : '';
+    final path = u.path == '/' ? '' : u.path;
+    return '${u.scheme}://${u.host}$port$path';
+  }
+
   static String sha256Hex(List<int> data) => hex.encode(crypto_pkg.sha256.convert(data).bytes);
 
   static String prettySize(int bytes) {

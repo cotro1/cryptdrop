@@ -6,13 +6,15 @@
 
 ## 程序与安装包（统一存放）
 
-> **所有程序主体（各平台安装包、可执行文件、信令服务器）统一放在 [`release/`](release/) 下**，源码与脚本只在仓库目录，不再散落在根目录。当前最新版 **1.1.5** 的 Windows 包在 [`release/CryptDrop-1.1.5/`](release/CryptDrop-1.1.5/)；Android / Linux / iOS 的 1.1.3 安装包保留在 [`release/CryptDrop-1.1.3/`](release/CryptDrop-1.1.3/)（与新版本共用同一套源码与构建脚本）。
+> **所有程序主体（各平台安装包、可执行文件、信令服务器）统一放在 [`release/`](release/) 下**，源码与脚本只在仓库目录，不再散落在根目录。当前最新版 **1.1.5** 的 Windows 与 Android 包在 [`release/CryptDrop-1.1.5/`](release/CryptDrop-1.1.5/)；Linux / iOS 的 1.1.3 安装包与新版本共用的服务端工具保留在 [`release/CryptDrop-1.1.3/`](release/CryptDrop-1.1.3/)（与新版本共用同一套源码与构建脚本）。
 
 `release/CryptDrop-1.1.5/` 内容（另附 `README.md` 与 `SHA256SUMS.txt`）：
 
 | 文件 | 平台 | 说明 |
 | --- | --- | --- |
 | `CryptDrop-Windows-x64.7z` | Windows x64 | **Windows 客户端（唯一发布包）**：7z 便携版（约 18 MB），用 7-Zip / WinRAR / Bandizip 解压后运行 `CryptDrop-Windows-x64\cryptdrop.exe`；须与 `flutter_windows.dll`、`data\`、`CryptDrop-SignalingDaemon.exe` 同目录 |
+| `CryptDrop-Android-universal.apk` | Android | **推荐**：通用包（21.9 MB），含 arm64-v8a / armeabi-v7a / x86_64，真机与模拟器都能装；`versionName=1.1.5` / `versionCode=7` |
+| `CryptDrop-Android-arm64-v8a.apk` / `-armeabi-v7a.apk` / `-x86_64.apk` | Android | 分架构包（约 8 MB），按机型选装 |
 
 `release/CryptDrop-1.1.3/` 保留旧版全平台安装包与信令工具：`CryptDrop-Android-universal.apk`（推荐通用包）及 `arm64-v8a / armeabi-v7a / x86_64` 分架构 APK、`CryptDrop-iOS-1.1.3-unsigned.ipa`（免签名，需用 Sideloadly / AltStore / 爱思助手 以 Apple ID 重签）、`cryptdrop_1.1.3_amd64.deb` / `CryptDrop-Linux-x64.AppImage` / `CryptDrop-Linux-x64.tar.gz`、`CryptDrop-Server-GUI.exe`、`CryptDrop-SignalingServer.exe`、`CryptDrop-SignalingDaemon.exe`。
 
@@ -25,7 +27,7 @@
 | `scripts/` | 四端一键构建/打包脚本（Windows / Android / iOS / Linux）与图标生成脚本 |
 | `docs/PROTOCOL.md` | 完整加密与传输协议规范 |
 | `.github/workflows/build-installers.yml` | GitHub Actions：云端 Linux / iOS / Windows 构建，工件上传到 CI Artifacts（源仓库 `cotro1/cryptdrop`） |
-| `release/CryptDrop-1.1.5/` | 最新版（Windows）程序主体 |
+| `release/CryptDrop-1.1.5/` | 最新版（Windows + Android）程序主体 |
 | `release/CryptDrop-1.1.3/` | 1.1.3 全平台安装包与信令服务端工具 |
 
 > **各端状态（1.1.5）**
@@ -33,7 +35,7 @@
 > | 平台 | 状态 | 产物 / 验证 |
 > | --- | --- | --- |
 > | Windows x64 | ✅ 1.1.5 已出包 | `CryptDrop-Windows-x64.7z`（GitHub Actions `windows-2022` 构建，Flutter 3.27.4 + PyInstaller 打包 `CryptDrop-SignalingDaemon.exe`；含新版开机动画、欢迎界面、主题系统与中英文）；解压即用，原 `Setup.exe` 与 `.zip` 不再发布 |
-> | Android | ⏳ 1.1.5 未出包（1.1.3 APK 仍可用） | 本机可执行 `scripts\build_android.bat` 构建；1.1.3 universal + 3 个分架构 APK 在 `release/CryptDrop-1.1.3/` |
+> | Android | ✅ 1.1.5 已出包 | `CryptDrop-Android-universal.apk` + 3 个分架构 APK（本机 `scripts\build_android.bat` 构建，`versionName=1.1.5` / `versionCode=7`，release 密钥 `CN=CryptDrop` 验签通过；含新版开机动画、欢迎界面、主题系统与中英文） |
 > | Linux x64 | ⏳ 1.1.5 未出包（1.1.3 包仍可用） | CI 已构建 1.1.5 工件（Actions → `linux-installers`），可按需下载；`.deb` / `.AppImage` / `.tar.gz` 在 `release/CryptDrop-1.1.3/` |
 > | iOS | ⏳ 1.1.5 未出包（1.1.3 IPA 仍可用） | CI 已构建 1.1.5 免签名 IPA 工件（Actions → `ios-unsigned-ipa`）；1.1.3 IPA 在 `release/CryptDrop-1.1.3/` |
 >

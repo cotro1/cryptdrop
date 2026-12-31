@@ -13,39 +13,73 @@ import 'core/protocol.dart';
 import 'transport/direct_link.dart';
 import 'transport/mqtt_signaling.dart';
 import 'transport/transfer.dart';
+import 'ui/app_strings.dart';
+import 'ui/app_theme.dart';
+import 'ui/chrome.dart';
 import 'ui/terminal_intro.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    CdThemeStore.instance.applyId(prefs.getString('introTheme'));
+    CdLangStore.instance.applyCode(prefs.getString('lang'));
+  } catch (_) {}
   runApp(const CryptDropApp());
 }
 
-class CryptDropApp extends StatelessWidget {
+class CryptDropApp extends StatefulWidget {
   const CryptDropApp({super.key, this.showIntro});
 
   /// null = 桌面端自动播放终端开机动画；false 跳过（测试/移动端）；true 强制播放
   final bool? showIntro;
 
   @override
+  State<CryptDropApp> createState() => _CryptDropAppState();
+}
+
+class _CryptDropAppState extends State<CryptDropApp> {
+  @override
+  void initState() {
+    super.initState();
+    _restorePrefs();
+  }
+
+  Future<void> _restorePrefs() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      CdThemeStore.instance.applyId(p.getString('introTheme'));
+      CdLangStore.instance.applyCode(p.getString('lang'));
+    } catch (_) {}
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'CryptDrop 加密传输',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F766E), brightness: Brightness.light),
-        useMaterial3: true,
-        fontFamily: 'Segoe UI',
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF14B8A6), brightness: Brightness.dark),
-        useMaterial3: true,
-        fontFamily: 'Segoe UI',
-      ),
-      themeMode: ThemeMode.system,
-      home: CdIntroGate(enabled: showIntro, child: const HomePage()),
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[CdThemeStore.instance, CdLangStore.instance]),
+      builder: (context, _) {
+        final theme = CdThemeStore.instance.value;
+        final strings = CdStrings(CdLangStore.instance.value);
+        final td = cdBuildTheme(theme);
+        return CdI18n(
+          s: strings,
+          child: MaterialApp(
+            title: 'CryptDrop',
+            debugShowCheckedModeBanner: false,
+            theme: td,
+            darkTheme: td,
+            themeMode: ThemeMode.dark,
+            home: CdIntroGate(enabled: widget.showIntro, child: const HomePage()),
+          ),
+        );
+      },
     );
   }
 }
+
+/// 主界面内部视图：欢迎首页 / 传输文件 / 接收文件 / 设置 / 传输会话。
+enum _CdPanel { home, send, receive, settings, session }
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -54,7 +88,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin {
   // 桌面端可默认连本机；Android 上 127.0.0.1 是手机自己，必须由用户填服务器地址
   final _serverCtrl = TextEditingController(text: Platform.isAndroid ? '' : 'ws://127.0.0.1:8787');
   final _roomCtrl = TextEditingController(text: CdUtil.generateRoom());
@@ -64,10 +98,10 @@ class _HomePageState extends State<HomePage> {
 
   SharedPreferences? _prefs;
   CdTransfer? _transfer;
-  CdProgress _progress = const CdProgress(
+  CdProgress _progress = CdProgress(
     state: CdTransferState.idle,
     link: CdLinkType.none,
-    message: '点「发送文件」或「接收文件」即可，无需任何配置',
+    message: cdT('点「传输文件」或「接收文件」即可，无需任何配置', 'Just pick Transfer Files or Receive Files — no setup needed'),
   );
   final List<String> _logs = [];
   bool _busy = false;
@@ -87,7 +121,7 @@ class _HomePageState extends State<HomePage> {
   String? _quickInvite;
   String? _quickRoom;
   bool _quickFlow = false;
-  List<String> _quickIps = const [];
+  List<String> _quickIps = const <String>[];
   int _quickIpIndex = 0;
   int _quickPort = 0;
 
@@ -100,17 +134,22 @@ class _HomePageState extends State<HomePage> {
   /// 每次开始传输递增；旧会话迟到的回调（进度/日志/弹窗）据此丢弃，避免串台
   int _runId = 0;
 
+  _CdPanel _panel = _CdPanel.home;
+  late final AnimationController _entrance;
+
   static String _defaultDeviceName() {
     try {
       return '${Platform.localHostname} (${Platform.operatingSystem})';
     } catch (_) {
-      return 'CryptDrop 设备';
+      return 'CryptDrop';
     }
   }
 
   @override
   void initState() {
     super.initState();
+    _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 950));
+    _entrance.forward();
     _loadPrefs();
   }
 
@@ -177,6 +216,72 @@ class _HomePageState extends State<HomePage> {
   }
 
   // ---------------------------------------------------------------------------
+  // 视图切换与重置
+  // ---------------------------------------------------------------------------
+
+  bool get _sendActive => _quickFlow && _isSender && (_busy || _quickInvite != null || _progress.state != CdTransferState.idle);
+  bool get _receiveActive => _quickFlow && !_isSender && (_busy || _progress.state != CdTransferState.idle);
+
+  void _backHome() {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _panel = _CdPanel.home);
+  }
+
+  void _resetSession() {
+    _quickInviteFallbackTimer?.cancel();
+    _quickInviteFallbackTimer = null;
+    _runId++;
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _acceptDialogShown = false;
+      _quickFlow = false;
+      _quickInvite = null;
+      _quickIps = const <String>[];
+      _quickIpIndex = 0;
+      _quickPort = 0;
+      _quickDirect = false;
+      _savedPath = null;
+      _progress = CdProgress(
+        state: CdTransferState.idle,
+        link: CdLinkType.none,
+        message: cdT('点「传输文件」或「接收文件」即可，无需任何配置', 'Just pick Transfer Files or Receive Files — no setup needed'),
+      );
+    });
+  }
+
+  void _resetAndGo(_CdPanel target) {
+    _resetSession();
+    if (!mounted) return;
+    setState(() => _panel = target);
+  }
+
+  void _openSend() {
+    if (_busy) {
+      setState(() => _panel = _CdPanel.session);
+      return;
+    }
+    _resetSession();
+    setState(() => _panel = _CdPanel.send);
+  }
+
+  void _openReceive() {
+    if (_busy) {
+      setState(() => _panel = _CdPanel.session);
+      return;
+    }
+    _resetSession();
+    setState(() => _panel = _CdPanel.receive);
+  }
+
+  void _openSettings() {
+    if (_busy) return;
+    _resetSession();
+    setState(() => _panel = _CdPanel.settings);
+  }
+
+  // ---------------------------------------------------------------------------
   // 傻瓜模式：一键发送 / 一键接收（局域网直连 + 公网中继，零配置）
   // ---------------------------------------------------------------------------
 
@@ -197,9 +302,10 @@ class _HomePageState extends State<HomePage> {
       _quickDirect = true;
       _quickRoom = room;
       _quickInvite = null;
-      _quickIps = const [];
+      _quickIps = const <String>[];
       _quickIpIndex = 0;
       _quickPort = 0;
+      _panel = _CdPanel.send;
     });
     await _start(
       quick: true,
@@ -224,7 +330,7 @@ class _HomePageState extends State<HomePage> {
     if (!mounted || !_quickFlow || !_isSender || _quickRoom != room) return;
     setState(() {
       _quickInvite = CdInvite.buildMqtt(room: room, token: token, brokerUrl: brokerUrl);
-      _quickIps = const [];
+      _quickIps = const <String>[];
       _quickIpIndex = 0;
     });
   }
@@ -243,34 +349,28 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  /// 接收文件：列出同一 Wi-Fi 正在发送的设备（点一下就连）；也能粘贴邀请码（公网 CD3 / 局域网 CD2 / 服务器 CD1）
-  Future<void> _quickReceive() async {
+  /// 接收文件：点了附近一台设备
+  Future<void> _beginReceiveBeacon(CdLanBeacon beacon) async {
     if (_busy) return;
-    final choice = await showDialog<_ReceiveChoice>(
-      context: context,
-      builder: (_) => const _ReceivePickerDialog(),
-    );
-    if (choice == null || !mounted) return;
-    final beacon = choice.beacon;
-    final inv = choice.invite;
-    if (beacon != null) {
-      setState(() {
-        _mode = CdKeyMode.ecdh;
-        _isSender = false;
-        _passwordCtrl.clear();
-        _pskCtrl.clear();
-        _roomCtrl.text = beacon.room;
-        _quickFlow = true;
-        _quickDirect = true;
-        _quickRoom = beacon.room;
-        _quickInvite = null;
-        _quickIps = const [];
-        _quickIpIndex = 0;
-      });
-      await _start(quick: true, direct: true, directHost: beacon.host, directPort: beacon.port);
-      return;
-    }
-    if (inv == null) return;
+    setState(() {
+      _mode = CdKeyMode.ecdh;
+      _isSender = false;
+      _passwordCtrl.clear();
+      _pskCtrl.clear();
+      _roomCtrl.text = beacon.room;
+      _quickFlow = true;
+      _quickDirect = true;
+      _quickRoom = beacon.room;
+      _quickInvite = null;
+      _quickIps = const <String>[];
+      _quickIpIndex = 0;
+    });
+    await _start(quick: true, direct: true, directHost: beacon.host, directPort: beacon.port);
+  }
+
+  /// 接收文件：粘贴了邀请码（CD3 公网 / CD2 局域网 / CD1 服务器）
+  Future<void> _beginReceiveInvite(CdInvite inv) async {
+    if (_busy) return;
     setState(() {
       _mode = CdKeyMode.ecdh;
       _isSender = false;
@@ -280,7 +380,7 @@ class _HomePageState extends State<HomePage> {
       _quickFlow = true;
       _quickRoom = inv.room;
       _quickInvite = null;
-      _quickIps = const [];
+      _quickIps = const <String>[];
       _quickIpIndex = 0;
       if (inv.isMqtt) {
         _quickDirect = false;
@@ -338,8 +438,10 @@ class _HomePageState extends State<HomePage> {
       server = CdUtil.normalizeServerUrl(_serverCtrl.text);
       if (server.isEmpty) {
         _showSnack(Platform.isAndroid
-            ? '请先填写信令服务器地址，例如 ws://192.168.1.10:8787（或改用一键「发送/接收文件」）'
-            : '请先填写信令服务器地址（或改用一键「发送/接收文件」）');
+            ? cdT('请先填写信令服务器地址，例如 ws://192.168.1.10:8787（或改用一键「传输文件 / 接收文件」）',
+                'Enter a signaling server first, e.g. ws://192.168.1.10:8787 (or use Transfer / Receive Files)')
+            : cdT('请先填写信令服务器地址（或改用一键「传输文件 / 接收文件」）',
+                'Enter a signaling server first (or use Transfer / Receive Files)'));
         return;
       }
       _serverCtrl.text = server;
@@ -351,27 +453,29 @@ class _HomePageState extends State<HomePage> {
           final port = u.hasPort ? u.port : CdLocalServer.defaultPort;
           if (!await CdLocalServer.isHealthy(port: port)) {
             final ens = await CdLocalServer.ensureLocal(preferredPort: port);
-            if (ens.started) _log('已自动启动本机信令服务器（端口 ${ens.port}）');
+            if (ens.started) {
+              _log(cdT('已自动启动本机信令服务器（端口 ${ens.port}）', 'Started local signaling server (port ${ens.port})'));
+            }
           }
         }
       }
     }
     final room = CdUtil.normalizeRoom(_roomCtrl.text);
     if (room.length != 6) {
-      _showSnack('房间码必须是 6 位字母数字');
+      _showSnack(cdT('房间码必须是 6 位字母数字', 'Room code must be 6 letters or digits'));
       return;
     }
     _roomCtrl.text = room;
     if (_isSender && _selectedFile == null) {
-      _showSnack('请先选择要发送的文件');
+      _showSnack(cdT('请先选择要发送的文件', 'Choose a file to send first'));
       return;
     }
     if (_mode == CdKeyMode.password && _passwordCtrl.text.isEmpty) {
-      _showSnack('请输入共享口令');
+      _showSnack(cdT('请输入共享口令', 'Enter the shared passphrase'));
       return;
     }
     if (_mode == CdKeyMode.preshared && CdUtil.decodeBase32(_pskCtrl.text)?.length != 32) {
-      _showSnack('预共享密钥需为 32 字节（52 位 Base32）');
+      _showSnack(cdT('预共享密钥需为 32 字节（52 位 Base32）', 'Pre-shared key must be 32 bytes (52 Base32 characters)'));
       return;
     }
     if (!quick) {
@@ -391,10 +495,10 @@ class _HomePageState extends State<HomePage> {
       _acceptDialogShown = false;
       _savedPath = null;
       _logs.clear();
-      _progress = const CdProgress(
+      _progress = CdProgress(
         state: CdTransferState.connecting,
         link: CdLinkType.none,
-        message: '初始化...',
+        message: cdT('初始化...', 'Starting...'),
       );
     });
     final useBrokers = useMqtt
@@ -438,30 +542,41 @@ class _HomePageState extends State<HomePage> {
       onFileSaved: (path) {
         if (!mounted || token != _runId) return;
         setState(() => _savedPath = path);
-        _log('文件已保存: $path');
+        _log(cdT('文件已保存: $path', 'Saved: $path'));
       },
     );
     _transfer = transfer;
     final modeLabel = useMqtt
-        ? (direct ? '公网中继+局域网直连（零配置）' : '公网中继（零配置）')
+        ? (direct
+            ? cdT('公网中继+局域网直连（零配置）', 'public relay + LAN direct (zero-config)')
+            : cdT('公网中继（零配置）', 'public relay (zero-config)'))
         : direct
-            ? '局域网直连（无服务器）'
-            : '信令服务器 $server';
-    _log('启动传输：${_mode.label}，角色 ${_isSender ? "发送" : "接收"}，房间 $room，$modeLabel');
+            ? cdT('局域网直连（无服务器）', 'LAN direct (no server)')
+            : cdT('信令服务器 $server', 'signaling server $server');
+    _log(cdT(
+      '启动传输：${_modeTitle(_mode)}，角色 ${_isSender ? "发送" : "接收"}，房间 $room，$modeLabel',
+      'Start transfer: ${_modeTitle(_mode)}, role ${_isSender ? "sender" : "receiver"}, room $room, $modeLabel',
+    ));
     try {
       await transfer.start();
     } catch (e) {
       if (!mounted || token != _runId) return;
-      _log('启动失败: $e');
+      _log(cdT('启动失败: $e', 'Failed to start: $e'));
       setState(() {
         _busy = false;
         _progress = CdProgress(
           state: CdTransferState.failed,
           link: CdLinkType.none,
-          message: '启动失败: $e',
+          message: cdT('启动失败: $e', 'Failed to start: $e'),
         );
       });
     }
+  }
+
+  Future<void> _manualStart() async {
+    await _start();
+    if (!mounted) return;
+    if (_busy) setState(() => _panel = _CdPanel.session);
   }
 
   Future<void> _stop() async {
@@ -477,7 +592,7 @@ class _HomePageState extends State<HomePage> {
       _progress = CdProgress(
         state: CdTransferState.cancelled,
         link: _progress.link,
-        message: '已取消',
+        message: cdT('已取消', 'Cancelled'),
         transferred: _progress.transferred,
         total: _progress.total,
         fileName: _progress.fileName,
@@ -493,36 +608,104 @@ class _HomePageState extends State<HomePage> {
       ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  String _modeTitle(CdKeyMode m) {
+    switch (m) {
+      case CdKeyMode.password:
+        return cdT('房间码 + 口令', 'Room + Passphrase');
+      case CdKeyMode.ecdh:
+        return cdT('X25519 扫码配对', 'X25519 QR Pairing');
+      case CdKeyMode.preshared:
+        return cdT('预共享密钥', 'Pre-shared Key');
+    }
+  }
+
+  String _stateHeadline(CdStrings s, CdProgress p) {
+    switch (p.state) {
+      case CdTransferState.idle:
+        return s.t('准备就绪', 'Ready');
+      case CdTransferState.connecting:
+        return s.t('正在建立安全通道…', 'Establishing secure channel…');
+      case CdTransferState.handshaking:
+        return s.t('正在握手协商密钥…', 'Negotiating keys…');
+      case CdTransferState.waitingAccept:
+        return s.t('等待对方接受…', 'Waiting for the receiver to accept…');
+      case CdTransferState.transferring:
+        return s.t('正在传输…', 'Transferring…');
+      case CdTransferState.verifying:
+        return s.t('正在校验文件…', 'Verifying file…');
+      case CdTransferState.success:
+        return s.t('传输完成', 'Transfer Complete');
+      case CdTransferState.failed:
+        return s.t('传输失败', 'Transfer Failed');
+      case CdTransferState.cancelled:
+        return s.t('已取消', 'Cancelled');
+    }
+  }
+
   Future<void> _showAcceptDialog(CdProgress p, String? senderName) async {
     final accepted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Row(children: [
-          Icon(Icons.file_download_outlined),
-          SizedBox(width: 8),
-          Flexible(child: Text('接收文件请求')),
-        ]),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (senderName != null && senderName.isNotEmpty) Text('发送方: $senderName'),
-            Text('文件名: ${p.fileName ?? '未知'}'),
-            Text('大小: ${CdUtil.prettySize(p.total)}'),
-            const SizedBox(height: 8),
-            Text(
-              '链接: ${p.link == CdLinkType.p2pUdp ? "P2P 直连" : "端到端加密中继"}',
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-            Text('接收后会自动校验整文件 SHA-256。', style: Theme.of(ctx).textTheme.bodySmall),
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        final st = ctx.s;
+        Widget kv(String k, String v) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  SizedBox(
+                    width: 70,
+                    child: Text(k, style: TextStyle(fontSize: 12.5, color: cs.onSurface.withValues(alpha: 0.5))),
+                  ),
+                  Expanded(
+                    child: Text(v, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ),
+            );
+        return AlertDialog(
+          backgroundColor: cs.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: cs.primary.withValues(alpha: 0.28))),
+          titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 8),
+          contentPadding: const EdgeInsets.fromLTRB(24, 4, 24, 6),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+          title: Row(
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.14), shape: BoxShape.circle),
+                child: Icon(Icons.file_download_outlined, color: cs.primary, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(st.t('接收文件请求', 'Incoming File'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              if (senderName != null && senderName.isNotEmpty) kv(st.t('发送方', 'From'), senderName),
+              kv(st.t('文件名', 'File'), p.fileName ?? st.t('未知', 'Unknown')),
+              kv(st.t('大小', 'Size'), CdUtil.prettySize(p.total)),
+              kv(st.t('链接', 'Link'), p.link == CdLinkType.p2pUdp ? st.t('P2P 直连', 'P2P direct') : st.t('端到端加密中继', 'E2E relay')),
+              const SizedBox(height: 8),
+              Text(
+                st.t('接收后会自动校验整文件 SHA-256，再保存到本机。', 'The whole file is verified with SHA-256 before saving.'),
+                style: TextStyle(fontSize: 12, height: 1.5, color: cs.onSurface.withValues(alpha: 0.58)),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(st.t('拒绝', 'Decline'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(st.t('接受并保存', 'Accept & Save'))),
           ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('拒绝')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('接受并保存')),
-        ],
-      ),
+        );
+      },
     );
     if (accepted == true) {
       await _transfer?.acceptFile();
@@ -534,53 +717,71 @@ class _HomePageState extends State<HomePage> {
   Future<void> _showHelp() async {
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('怎么用'),
-        content: const SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('最简单（推荐，一键传）', style: TextStyle(fontWeight: FontWeight.bold)),
-              SizedBox(height: 4),
-              Text('1. 发送方点「发送文件」选文件（无需配置任何服务器）。'),
-              Text('2. 同一 Wi-Fi：接收方点「接收文件」，在「附近设备」里点一下发送方即可。'),
-              Text('3. 异地/公网：把界面上的邀请码（CD3 开头，或扫二维码）发给对方，对方点「接收文件」粘贴邀请码。'),
-              Text('4. 收到文件请求后点「接受并保存」，文件自动校验 SHA-256 并保存到下载目录。'),
-              SizedBox(height: 12),
-              Text('手动模式（高级设置）', style: TextStyle(fontWeight: FontWeight.bold)),
-              SizedBox(height: 4),
-              Text('1. 两端填同一个信令服务器地址和同一个 6 位房间码。'),
-              Text('2. 两端选同一种加密方式：'),
-              Padding(
-                padding: EdgeInsets.only(left: 10, top: 2, bottom: 6),
-                child: Text('· X25519：核对 6 位安全码（或扫对方展示的二维码）即可，无需口令\n'
-                    '· 房间码 + 口令：双方输入同样的口令\n'
-                    '· 预共享密钥：一端点刷新生成，把 52 位密钥离线告诉对方'),
-              ),
-              Text('3. 一端选「发送文件」并选文件，另一端选「接收文件」再点「开始加密传输」。'),
-              SizedBox(height: 10),
-              Text('安全提示：密钥只在两端本地派生，服务器只转发密文；传输中断会删掉半成品，不会留下 .part 文件。',
-                  style: TextStyle(fontSize: 12)),
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        final st = ctx.s;
+        Widget h(String t) => Padding(
+              padding: const EdgeInsets.only(top: 14, bottom: 5),
+              child: Text(t, style: TextStyle(fontWeight: FontWeight.w800, color: cs.primary, fontSize: 13.5, letterSpacing: 0.3)),
+            );
+        Widget p(String t) => Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(t, style: TextStyle(fontSize: 13, height: 1.55, color: cs.onSurface.withValues(alpha: 0.82))),
+            );
+        return AlertDialog(
+          backgroundColor: cs.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: cs.primary.withValues(alpha: 0.28))),
+          titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 4),
+          contentPadding: const EdgeInsets.fromLTRB(24, 4, 24, 6),
+          title: Row(
+            children: <Widget>[
+              Icon(Icons.menu_book_rounded, color: cs.primary),
+              const SizedBox(width: 10),
+              Text(st.t('怎么用', 'How to Use'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             ],
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
-        ],
-      ),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  h(st.t('一键传输（推荐）', 'One-tap transfer (recommended)')),
+                  p(st.t('1. 发送方点「传输文件」选择文件，无需配置任何服务器。', '1. The sender taps Transfer Files and picks a file — no server setup.')),
+                  p(st.t('2. 同一 Wi-Fi：接收方点「接收文件」，在「附近设备」里点一下发送方即可。', '2. Same Wi-Fi: the receiver taps Receive Files and taps the sender under Nearby Devices.')),
+                  p(st.t('3. 异地 / 公网：把邀请码（CD3 开头）或二维码发给对方，对方在「接收文件」里粘贴。', '3. Remote: send the invite code (starts with CD3) or QR, and paste it under Receive Files.')),
+                  p(st.t('4. 收到请求后点「接受并保存」，文件校验 SHA-256 后保存到本机。', '4. Accept the prompt — the file is verified with SHA-256 and saved locally.')),
+                  h(st.t('手动模式（设置 → 高级设置）', 'Manual mode (Settings → Advanced)')),
+                  p(st.t('1. 两端填同一个信令服务器地址和同一个 6 位房间码。', '1. Both sides use the same signaling server and the same 6-digit room code.')),
+                  p(st.t('2. 两端选同一种加密方式：X25519 核对 6 位安全码；房间码 + 口令输入相同口令；预共享密钥把 52 位密钥离线告诉对方。', '2. Pick the same key mode on both sides: X25519 compares a 6-digit safety code; Room + Passphrase uses the same passphrase; Pre-shared Key shares a 52-char key out of band.')),
+                  p(st.t('3. 一端选「发送文件」并选文件，另一端选「接收文件」，再点「开始加密传输」。', '3. One side sends a file, the other receives, then tap Start Secure Transfer.')),
+                  h(st.t('安全提示', 'Security notes')),
+                  p(st.t('密钥只在两端本地派生，服务器只转发密文；传输中断会删除半成品，不会留下 .part 文件。', 'Keys are derived locally on both ends; servers only relay ciphertext. Interrupted transfers delete partial files — no .part left behind.')),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(st.t('知道了', 'Got it'))),
+          ],
+        );
+      },
     );
   }
 
   void _copy(String text, String label) {
     Clipboard.setData(ClipboardData(text: text));
-    _showSnack('已复制$label');
+    _showSnack('${cdT('已复制', 'Copied')} · $label');
   }
 
   @override
   void dispose() {
     _runId++;
     _transfer?.cancel();
+    _entrance.dispose();
     _serverCtrl.dispose();
     _roomCtrl.dispose();
     _passwordCtrl.dispose();
@@ -590,543 +791,1067 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  // ---------------------------------------------------------------------------
+  // 总布局：静态主题背景 + 内部视图切换（淡入淡出 + 轻微滑动缩放）
+  // ---------------------------------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final theme = CdThemeStore.instance.value;
     return Scaffold(
-      appBar: AppBar(
-        title: const Row(
-          children: [
-            Icon(Icons.lock_outline_rounded),
-            SizedBox(width: 10),
-            Flexible(
-              child: Text('CryptDrop · 端到端加密传输', overflow: TextOverflow.ellipsis),
+      backgroundColor: Colors.transparent,
+      body: CdBackdrop(
+        theme: theme,
+        child: SafeArea(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 420),
+            reverseDuration: const Duration(milliseconds: 300),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (Widget child, Animation<double> animation) {
+              final slide = Tween<Offset>(begin: const Offset(0, 0.035), end: Offset.zero).animate(animation);
+              final scale = Tween<double>(begin: 0.985, end: 1.0).animate(animation);
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(position: slide, child: ScaleTransition(scale: scale, child: child)),
+              );
+            },
+            child: KeyedSubtree(
+              key: ValueKey<_CdPanel>(_panel),
+              child: _buildPanel(context, cs),
             ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: '使用说明',
-            onPressed: _showHelp,
-            icon: const Icon(Icons.help_outline_rounded),
           ),
-        ],
+        ),
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 980;
-          final left = <Widget>[
-            _buildStatusCard(cs),
-            const SizedBox(height: 16),
-            _buildAdvancedCard(cs),
-          ];
-          final right = <Widget>[
-            _buildLogsCard(cs),
-          ];
-          return SingleChildScrollView(
-            padding: EdgeInsets.all(wide ? 24 : 14),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildQuickCard(cs),
-                    const SizedBox(height: 16),
-                    if (wide)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 11,
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: left),
+    );
+  }
+
+  Widget _buildPanel(BuildContext context, ColorScheme cs) {
+    switch (_panel) {
+      case _CdPanel.home:
+        return _buildWelcome(context, cs);
+      case _CdPanel.send:
+        return _buildSendPanel(context, cs);
+      case _CdPanel.receive:
+        return _buildReceivePanel(context, cs);
+      case _CdPanel.settings:
+        return _buildSettingsPanel(context, cs);
+      case _CdPanel.session:
+        return _buildSessionPanel(context, cs);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 欢迎首页：大标题 + 三个按钮
+  // ---------------------------------------------------------------------------
+
+  Widget _buildWelcome(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final compact = constraints.maxWidth < 520;
+            return AnimatedBuilder(
+              animation: _entrance,
+              builder: (BuildContext context, Widget? _) {
+                Widget reveal(double start, Widget child, {double dy = 20}) {
+                  final span = 1 - start;
+                  final t = span <= 0 ? 1.0 : ((_entrance.value - start) / span).clamp(0.0, 1.0);
+                  final e = Curves.easeOutCubic.transform(t);
+                  return Opacity(
+                    opacity: e,
+                    child: Transform.translate(offset: Offset(0, (1 - e) * dy), child: child),
+                  );
+                }
+
+                final btnW = compact ? double.infinity : 372.0;
+                return ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      reveal(0.0, CdLogoTitle(fontSize: compact ? 40 : 64), dy: 26),
+                      const SizedBox(height: 20),
+                      reveal(
+                        0.22,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            s.t('端到端加密  ·  点对点极速文件传输', 'END-TO-END ENCRYPTED  ·  PEER-TO-PEER FILE TRANSFER'),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: compact ? 11.5 : 12.5,
+                              letterSpacing: compact ? 1.4 : 2.4,
+                              fontWeight: FontWeight.w600,
+                              color: cs.onSurface.withValues(alpha: 0.72),
+                            ),
                           ),
-                          const SizedBox(width: 20),
-                          Expanded(
-                            flex: 10,
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: right),
+                        ),
+                      ),
+                      SizedBox(height: compact ? 40 : 58),
+                      reveal(
+                        0.36,
+                        CdActionButton(
+                          label: s.t('传输文件', 'Transfer Files'),
+                          icon: Icons.upload_rounded,
+                          kind: CdActionKind.primary,
+                          width: btnW,
+                          height: compact ? 60 : 66,
+                          fontSize: 17,
+                          trailing: true,
+                          onPressed: _openSend,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      reveal(
+                        0.48,
+                        CdActionButton(
+                          label: s.t('接收文件', 'Receive Files'),
+                          icon: Icons.download_rounded,
+                          kind: CdActionKind.outline,
+                          width: btnW,
+                          height: compact ? 58 : 62,
+                          fontSize: 16.5,
+                          onPressed: _openReceive,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      reveal(
+                        0.60,
+                        CdActionButton(
+                          label: s.t('设置', 'Settings'),
+                          icon: Icons.tune_rounded,
+                          kind: CdActionKind.ghost,
+                          width: compact ? btnW : 240,
+                          height: 50,
+                          fontSize: 14.5,
+                          onPressed: _openSettings,
+                        ),
+                      ),
+                      SizedBox(height: compact ? 40 : 56),
+                      reveal(
+                        0.74,
+                        Text(
+                          'v$kCdVersion  ·  E2EE  ·  AES-256-GCM',
+                          style: cdMonoStyle(
+                            fontSize: 10.5,
+                            color: cs.onSurface.withValues(alpha: 0.34),
+                            letterSpacing: 1.6,
                           ),
-                        ],
-                      )
-                    else
-                      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...left, ...right]),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
 
   // ---------------------------------------------------------------------------
-  // 傻瓜模式主卡片
+  // 面板通用外框（顶部返回 + 图标 + 标题 + 可滚动内容）
   // ---------------------------------------------------------------------------
 
-  Widget _buildQuickCard(ColorScheme cs) {
-    final showInvite = _busy && _quickFlow && _isSender && _quickInvite != null;
-    final preparingInvite = _busy && _quickFlow && _isSender && _quickInvite == null;
-    final waitingReceive = _busy && _quickFlow && !_isSender;
-    final pendingName = _selectedFile?.split(Platform.pathSeparator).last;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              cs.primaryContainer.withValues(alpha: 0.55),
-              cs.surface,
+  Widget _panelScaffold(
+    BuildContext context, {
+    required String title,
+    required IconData icon,
+    VoidCallback? onBack,
+    required Widget child,
+    double maxWidth = 680,
+  }) {
+    final s = context.s;
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  if (onBack != null)
+                    CdRoundButton(icon: Icons.arrow_back_rounded, tooltip: s.t('返回', 'Back'), onPressed: onBack)
+                  else
+                    const SizedBox(width: 42, height: 42),
+                  const SizedBox(width: 10),
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: cs.primary.withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: cs.primary.withValues(alpha: 0.30)),
+                    ),
+                    child: Icon(icon, size: 18, color: cs.primary),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: 0.4),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: child,
+                ),
+              ),
             ],
           ),
         ),
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.bolt_rounded, color: cs.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('一键传文件', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                ),
-                Chip(
-                  label: const Text('傻瓜模式', style: TextStyle(fontSize: 11)),
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '点一下就能传：同一 Wi-Fi，对方点「接收文件」会自动看到你，点一下即连；异地/公网，把「邀请码」或二维码发给对方粘贴即可。数据端到端加密，优先 P2P 直连，零配置、无需自建服务器。',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : _quickSend,
-                    icon: const Icon(Icons.upload_file_rounded),
-                    label: const Text('发送文件', style: TextStyle(fontWeight: FontWeight.w700)),
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : _quickReceive,
-                    icon: const Icon(Icons.download_rounded),
-                    label: const Text('接收文件', style: TextStyle(fontWeight: FontWeight.w700)),
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                  ),
-                ),
-              ],
-            ),
-            if (pendingName != null && !_busy)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  children: [
-                    const Icon(Icons.insert_drive_file_outlined, size: 16),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        '待发送：$pendingName${_selectedFileSize == null ? '' : '（${CdUtil.prettySize(_selectedFileSize!)}）'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
+      ),
+    );
+  }
+
+  Widget _heroBadge(ColorScheme cs, IconData icon) {
+    return Container(
+      width: 78,
+      height: 78,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          colors: <Color>[cs.primary.withValues(alpha: 0.28), cs.primary.withValues(alpha: 0.04)],
+        ),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.55), width: 1.2),
+        boxShadow: <BoxShadow>[BoxShadow(color: cs.primary.withValues(alpha: 0.28), blurRadius: 30, spreadRadius: -4)],
+      ),
+      child: Icon(icon, size: 34, color: cs.primary),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 传输文件面板
+  // ---------------------------------------------------------------------------
+
+  Widget _buildSendPanel(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    final active = _sendActive;
+    return _panelScaffold(
+      context,
+      title: s.t('传输文件', 'Transfer Files'),
+      icon: Icons.upload_rounded,
+      onBack: active && _busy ? null : _backHome,
+      child: active ? _buildActiveBody(context, cs, quickMode: true) : _buildSendIdle(context, cs),
+    );
+  }
+
+  Widget _buildSendIdle(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              _heroBadge(cs, Icons.upload_file_rounded),
+              const SizedBox(height: 22),
+              Text(
+                s.t('选择一个文件，生成安全邀请码', 'Pick a file. Get a secure invite.'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: 0.3),
               ),
-            if (preparingInvite)
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Row(
-                  children: [
-                    const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        '正在开启局域网直连并连接公网中继…（同一 Wi-Fi 对方已经可以在「附近设备」看到你）',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
+              const SizedBox(height: 10),
+              Text(
+                s.t(
+                  '同一 Wi-Fi 下，对方点「接收文件」会自动发现你；异地时把邀请码或二维码发给对方即可。全程端到端加密，文件不经过服务器。',
+                  'On the same Wi-Fi the receiver discovers you automatically. Anywhere else, send them the invite code or QR. End-to-end encrypted — your file never touches a server.',
                 ),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13.5, height: 1.6, color: cs.onSurface.withValues(alpha: 0.68)),
               ),
-            if (showInvite) _buildInviteBox(cs),
-            if (waitingReceive)
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 1),
-                      child: Icon(Icons.hourglass_top_rounded, size: 18, color: cs.primary),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _quickDirect
-                            ? '正在连接发送方…连上后收到请求会弹出确认框，点「接受并保存」即可，文件会自动校验并保存到${Platform.isAndroid ? '系统「下载/CryptDrop」' : '下载目录'}。'
-                            : '正在通过公共中继找到发送方…收到请求后会弹出确认框，点「接受并保存」即可，文件会自动校验并保存到${Platform.isAndroid ? '系统「下载/CryptDrop」' : '下载目录'}。',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
+              const SizedBox(height: 26),
+              CdActionButton(
+                label: s.t('选择文件', 'Choose File'),
+                icon: Icons.folder_open_rounded,
+                kind: CdActionKind.primary,
+                width: double.infinity,
+                height: 60,
+                fontSize: 17,
+                trailing: true,
+                onPressed: _busy ? null : _quickSend,
               ),
-          ],
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: <Widget>[
+                  CdPill(label: s.t('任意大小', 'Any size'), icon: Icons.all_inclusive_rounded),
+                  CdPill(label: s.t('SHA-256 校验', 'SHA-256 verified'), icon: Icons.verified_rounded),
+                  CdPill(label: s.t('局域网直连优先', 'LAN direct first'), icon: Icons.lan_rounded),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildInviteBox(ColorScheme cs) {
+  // ---------------------------------------------------------------------------
+  // 接收文件面板
+  // ---------------------------------------------------------------------------
+
+  Widget _buildReceivePanel(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    final active = _receiveActive;
+    return _panelScaffold(
+      context,
+      title: s.t('接收文件', 'Receive Files'),
+      icon: Icons.download_rounded,
+      onBack: active && _busy ? null : _backHome,
+      child: active
+          ? _buildActiveBody(context, cs, quickMode: true)
+          : _ReceivePicker(onBeacon: _beginReceiveBeacon, onInvite: _beginReceiveInvite),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 传输会话面板（手动模式启动后）
+  // ---------------------------------------------------------------------------
+
+  Widget _buildSessionPanel(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    return _panelScaffold(
+      context,
+      title: s.t('加密传输', 'Secure Transfer'),
+      icon: Icons.shield_rounded,
+      onBack: _busy ? null : () => _resetAndGo(_CdPanel.settings),
+      child: _buildActiveBody(context, cs),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 会话进行中 / 结束后的统一视图
+  // ---------------------------------------------------------------------------
+
+  Widget _buildActiveBody(BuildContext context, ColorScheme cs, {bool quickMode = false}) {
+    final s = context.s;
+    final p = _progress;
+    final busy = _busy;
+    final quickSend = quickMode && _quickFlow && _isSender;
+    final quickRecv = quickMode && _quickFlow && !_isSender;
+    final children = <Widget>[];
+
+    if (quickSend && busy && _quickInvite != null) {
+      children.add(_buildInviteBox(context, cs));
+      children.add(const SizedBox(height: 14));
+    } else if (quickSend && busy) {
+      children.add(_buildPreparingCard(context, cs));
+      children.add(const SizedBox(height: 14));
+    }
+    if (quickRecv && busy) {
+      children.add(_buildWaitingBanner(context, cs));
+      children.add(const SizedBox(height: 14));
+    }
+    children.add(_buildStatusCard(context, cs));
+
+    if (p.sas != null && p.qrPayload != null) {
+      children.add(const SizedBox(height: 14));
+      children.add(_buildSasCard(context, cs));
+    }
+    if (_savedPath != null) {
+      children.add(const SizedBox(height: 12));
+      children.add(_buildSavedCard(context, cs));
+    }
+
+    children.add(const SizedBox(height: 16));
+    if (busy) {
+      children.add(
+        CdActionButton(
+          label: s.t('取消传输', 'Cancel Transfer'),
+          icon: Icons.stop_rounded,
+          kind: CdActionKind.danger,
+          width: double.infinity,
+          height: 52,
+          onPressed: _stop,
+        ),
+      );
+    } else {
+      final primaryLabel = quickMode
+          ? (_isSender ? s.t('再传一个文件', 'Send Another File') : s.t('再收一个文件', 'Receive Another File'))
+          : s.t('返回设置', 'Back to Settings');
+      final primaryIcon = quickMode
+          ? (_isSender ? Icons.upload_rounded : Icons.download_rounded)
+          : Icons.tune_rounded;
+      final backBtn = CdActionButton(
+        label: s.t('返回首页', 'Back to Home'),
+        icon: Icons.home_outlined,
+        kind: CdActionKind.ghost,
+        width: double.infinity,
+        height: 52,
+        fontSize: 14,
+        onPressed: () => _resetAndGo(_CdPanel.home),
+      );
+      final againBtn = CdActionButton(
+        label: primaryLabel,
+        icon: primaryIcon,
+        kind: CdActionKind.primary,
+        width: double.infinity,
+        height: 52,
+        fontSize: 15,
+        onPressed: () => _resetAndGo(quickMode ? (_isSender ? _CdPanel.send : _CdPanel.receive) : _CdPanel.settings),
+      );
+      children.add(
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints c) {
+            if (c.maxWidth < 430) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[againBtn, const SizedBox(height: 10), backBtn],
+              );
+            }
+            return Row(
+              children: <Widget>[
+                Expanded(child: backBtn),
+                const SizedBox(width: 10),
+                Expanded(flex: 2, child: againBtn),
+              ],
+            );
+          },
+        ),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+  }
+
+  Widget _buildPreparingCard(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    return CdGlass(
+      highlight: true,
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: <Widget>[
+          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2)),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(s.t('正在开启安全通道…', 'Opening a secure channel…'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                const SizedBox(height: 4),
+                Text(
+                  s.t(
+                    '正在启动局域网直连并连接公网中继…同一 Wi-Fi 的接收方已经能在「附近设备」里看到你。',
+                    'Starting LAN direct link and public relay… a receiver on the same Wi-Fi can already see you under Nearby Devices.',
+                  ),
+                  style: TextStyle(fontSize: 12, height: 1.5, color: cs.onSurface.withValues(alpha: 0.6)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWaitingBanner(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    final downloads = Platform.isAndroid ? s.t('系统「下载/CryptDrop」', 'Downloads/CryptDrop') : s.t('下载目录', 'your Downloads folder');
+    final body = _quickDirect
+        ? s.t(
+            '正在连接发送方…连上后收到请求会弹出确认框，点「接受并保存」，文件会自动校验并保存到$downloads。',
+            'Connecting to the sender… accept the prompt when it appears; the file is verified and saved to $downloads.',
+          )
+        : s.t(
+            '正在通过公共中继寻找发送方…收到请求后会弹出确认框，点「接受并保存」，文件会自动校验并保存到$downloads。',
+            'Finding the sender through the public relay… accept the prompt when it appears; the file is verified and saved to $downloads.',
+          );
+    return CdGlass(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(s.t('等待发送方…', 'Waiting for the sender…'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                const SizedBox(height: 4),
+                Text(body, style: TextStyle(fontSize: 12, height: 1.5, color: cs.onSurface.withValues(alpha: 0.62))),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInviteBox(BuildContext context, ColorScheme cs) {
+    final s = context.s;
     final invite = _quickInvite!;
     final isPublicInvite = invite.startsWith('CD3');
-    return Container(
-      margin: const EdgeInsets.only(top: 14),
-      padding: const EdgeInsets.all(12),
+    final deep = Color.lerp(cs.surface, Colors.black, 0.28)!;
+    const qrSize = 122.0;
+
+    final codeBox = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
       decoration: BoxDecoration(
-        color: cs.surface.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outlineVariant),
+        color: deep.withValues(alpha: 0.80),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.primary.withValues(alpha: 0.30)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+        children: <Widget>[
           Row(
-            children: [
-              Icon(Icons.qr_code_2_rounded, size: 18, color: cs.primary),
+            children: <Widget>[
+              Icon(Icons.qr_code_2_rounded, size: 16, color: cs.primary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '异地/公网：把邀请码发给对方（微信 / 短信 / 念给对方），对方点「接收文件」粘贴即可；同一 Wi-Fi 对方在「附近设备」里点一下也能直接连：',
-                  style: Theme.of(context).textTheme.bodySmall,
+                  s.t('把邀请码发给对方', 'Share this invite code'),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.4, color: cs.primary),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _copy(invite, s.t('邀请码', 'invite code')),
+                icon: const Icon(Icons.copy_rounded, size: 15),
+                label: Text(s.t('复制', 'Copy')),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: cs.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: cs.outlineVariant),
-                  ),
-                  child: SelectableText(
-                    invite,
-                    style: const TextStyle(
-                      fontFamily: 'Consolas',
-                      fontFamilyFallback: ['Courier New', 'monospace'],
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.5,
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              IconButton.filledTonal(
-                tooltip: '复制邀请码',
-                onPressed: () => _copy(invite, '邀请码'),
-                icon: const Icon(Icons.copy_rounded),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                width: 92,
-                height: 92,
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: QrImageView(data: invite, size: 84, backgroundColor: Colors.white),
-              ),
-            ],
+          const SizedBox(height: 6),
+          SelectableText(
+            invite,
+            style: cdMonoStyle(fontSize: 14.5, weight: FontWeight.w700, letterSpacing: 0.4, height: 1.5, color: cs.onSurface),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+          Text(
+            s.t(
+              '异地：发给对方（微信 / 短信），让对方在「接收文件」里粘贴；同一 Wi-Fi：对方在「附近设备」点一下即可。',
+              'Remote: send it via any chat app, then paste it in Receive Files. Same Wi-Fi: just tap you under Nearby Devices.',
+            ),
+            style: TextStyle(fontSize: 12, height: 1.5, color: cs.onSurface.withValues(alpha: 0.58)),
+          ),
+        ],
+      ),
+    );
+
+    final qr = Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: <BoxShadow>[BoxShadow(color: cs.primary.withValues(alpha: 0.30), blurRadius: 24, spreadRadius: -4)],
+      ),
+      child: QrImageView(data: invite, size: qrSize, backgroundColor: Colors.white),
+    );
+
+    return CdGlass(
+      highlight: true,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints c) {
+              if (c.maxWidth >= 500) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Expanded(child: codeBox),
+                    const SizedBox(width: 14),
+                    qr,
+                  ],
+                );
+              }
+              return Column(
+                children: <Widget>[
+                  Center(child: qr),
+                  const SizedBox(height: 14),
+                  codeBox,
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
           if (_quickIps.length > 1)
-            Wrap(
-              spacing: 8,
-              runSpacing: 2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text('对方连不上？换一个本机地址：', style: Theme.of(context).textTheme.bodySmall),
-                TextButton(
-                  onPressed: _rotateQuickIp,
-                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                  child: Text('换地址（${_quickIpIndex + 1}/${_quickIps.length} · ${_quickIps[_quickIpIndex]}）'),
-                ),
-              ],
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  Text(
+                    s.t('对方连不上？换个本机地址：', "Can't connect? Try another local address:"),
+                    style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.62)),
+                  ),
+                  TextButton(
+                    onPressed: _rotateQuickIp,
+                    child: Text(s.t(
+                      '换地址（${_quickIpIndex + 1}/${_quickIps.length} · ${_quickIps[_quickIpIndex]}）',
+                      'Switch (${_quickIpIndex + 1}/${_quickIps.length} · ${_quickIps[_quickIpIndex]})',
+                    )),
+                  ),
+                ],
+              ),
             ),
           if (!isPublicInvite)
             Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                '公网中继暂不可用：当前邀请码为局域网直连（CD2），仅同一 Wi-Fi/局域网可用。',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11.5, color: cs.error),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(Icons.warning_amber_rounded, size: 15, color: cs.error),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      s.t(
+                        '公网中继暂不可用：当前邀请码为局域网直连（CD2），仅同一 Wi-Fi / 局域网可用。',
+                        'Public relay unavailable — this invite is LAN-only (CD2) and works on the same Wi-Fi only.',
+                      ),
+                      style: TextStyle(fontSize: 11.5, height: 1.45, color: cs.error),
+                    ),
+                  ),
+                ],
               ),
             ),
           Text(
-            '邀请码只含房间码与公共中继地址，不含密钥；握手后双方界面会显示 6 位安全码，可核对防中间人。',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11.5),
+            s.t(
+              '邀请码只含房间码与中继地址，不含密钥；握手后双方会显示 6 位安全码，可核对防中间人。',
+              'The invite contains only a room code and relay address — never keys. After the handshake both sides show a 6-digit safety code to compare.',
+            ),
+            style: TextStyle(fontSize: 11.5, height: 1.5, color: cs.onSurface.withValues(alpha: 0.46)),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildStatusCard(ColorScheme cs) {
+  Widget _buildStatusCard(BuildContext context, ColorScheme cs) {
+    final s = context.s;
     final p = _progress;
     final linkLabel = switch (p.link) {
-      CdLinkType.p2pUdp => 'P2P UDP 直连',
-      CdLinkType.relay => '端到端加密中继',
-      CdLinkType.punching => '正在打洞',
-      CdLinkType.none => '未连接',
+      CdLinkType.p2pUdp => s.t('P2P 直连', 'P2P Direct'),
+      CdLinkType.relay => s.t('端到端加密中继', 'E2E Relay'),
+      CdLinkType.punching => s.t('正在打洞', 'Traversing NAT'),
+      CdLinkType.none => s.t('未连接', 'Not Connected'),
     };
     final stateColor = switch (p.state) {
-      CdTransferState.success => Colors.green,
-      CdTransferState.failed => Colors.red,
-      CdTransferState.cancelled => Colors.orange,
+      CdTransferState.success => CdIntroTheme.all.first.success,
+      CdTransferState.failed => cs.error,
+      CdTransferState.cancelled => const Color(0xFFFFB000),
       _ => cs.primary,
     };
+    final icon = switch (p.state) {
+      CdTransferState.success => Icons.verified_rounded,
+      CdTransferState.failed => Icons.error_outline_rounded,
+      CdTransferState.cancelled => Icons.cancel_outlined,
+      CdTransferState.transferring => Icons.swap_vert_rounded,
+      CdTransferState.verifying => Icons.fact_check_rounded,
+      _ => Icons.shield_rounded,
+    };
+    final headline = _stateHeadline(s, p);
     final showRate = p.speedBps > 0 && (p.state == CdTransferState.transferring || p.state == CdTransferState.verifying);
-    final etaText = (p.etaSeconds != null && p.etaSeconds! > 0 && p.state == CdTransferState.transferring)
-        ? ' · 剩余 ${CdUtil.prettyDuration(p.etaSeconds!)}'
+    final eta = (p.etaSeconds != null && p.etaSeconds! > 0 && p.state == CdTransferState.transferring)
+        ? ' · ${s.t('剩余', 'left')} ${CdUtil.prettyDuration(p.etaSeconds!)}'
         : '';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return CdGlass(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: stateColor.withValues(alpha: 0.14),
+                  border: Border.all(color: stateColor.withValues(alpha: 0.42)),
+                ),
+                child: Icon(icon, size: 20, color: stateColor),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(headline, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, letterSpacing: 0.2)),
+                    const SizedBox(height: 3),
+                    Text(
+                      p.message,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, height: 1.4, color: cs.onSurface.withValues(alpha: 0.56)),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              CdPill(label: linkLabel, color: stateColor),
+            ],
+          ),
+          if (p.total > 0) ...<Widget>[
+            const SizedBox(height: 16),
+            CdProgressBar(value: p.ratio, color: stateColor),
+            const SizedBox(height: 10),
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Icon(Icons.shield_rounded, color: stateColor),
+              children: <Widget>[
+                Text(
+                  '${CdUtil.prettySize(p.transferred.clamp(0, p.total))} / ${CdUtil.prettySize(p.total)}',
+                  style: cdMonoStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.82), weight: FontWeight.w600),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(p.message, style: const TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                const SizedBox(width: 8),
-                Chip(
-                  label: Text(linkLabel, style: const TextStyle(fontSize: 11)),
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                const Spacer(),
+                Text(
+                  '${(p.ratio * 100).toStringAsFixed(1)}%${showRate ? '  ·  ${CdUtil.prettySpeed(p.speedBps)}$eta' : ''}',
+                  style: cdMonoStyle(fontSize: 12, color: cs.primary, weight: FontWeight.w700),
                 ),
               ],
             ),
-            if (p.total > 0) ...[
-              const SizedBox(height: 12),
-              LinearProgressIndicator(value: p.ratio, minHeight: 8, borderRadius: BorderRadius.circular(4)),
-              const SizedBox(height: 6),
-              Text(
-                '${CdUtil.prettySize(p.transferred.clamp(0, p.total))} / ${CdUtil.prettySize(p.total)}'
-                '  ·  ${(p.ratio * 100).toStringAsFixed(1)}%'
-                '${showRate ? '  ·  ${CdUtil.prettySpeed(p.speedBps)}$etaText' : ''}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              if (p.fileName != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    p.fileName!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-            ],
-            if (p.sas != null && p.qrPayload != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: QrImageView(data: p.qrPayload!, size: 78),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('X25519 配对安全码（双方核对一致）', style: Theme.of(context).textTheme.bodySmall),
-                          const SizedBox(height: 4),
-                          Text(
-                            p.sas!,
-                            style: TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 4,
-                              color: cs.primary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '密钥指纹: ${_transfer?.fingerprint?.substring(0, 16) ?? ''}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '复制安全码',
-                      onPressed: () => _copy(p.sas!, '安全码'),
-                      icon: const Icon(Icons.copy),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            if (_savedPath != null)
+            if (p.fileName != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Row(
-                  children: [
+                  children: <Widget>[
+                    Icon(Icons.insert_drive_file_outlined, size: 14, color: cs.onSurface.withValues(alpha: 0.55)),
+                    const SizedBox(width: 6),
                     Expanded(
-                      child: SelectableText(
-                        '保存路径: $_savedPath',
-                        style: TextStyle(color: Colors.green.shade700, fontSize: 12),
+                      child: Text(
+                        p.fileName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.62)),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: '复制保存路径',
-                      onPressed: () => _copy(_savedPath!, '保存路径'),
-                      icon: const Icon(Icons.copy, size: 16),
                     ),
                   ],
                 ),
               ),
-            if (_busy)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: _stop,
-                    icon: const Icon(Icons.stop_rounded),
-                    label: const Text('取消'),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSasCard(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    final p = _progress;
+    final fp = _transfer?.fingerprint;
+    return CdGlass(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+            child: QrImageView(data: p.qrPayload!, size: 92, backgroundColor: Colors.white),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  s.t('X25519 配对安全码（双方核对一致）', 'X25519 pairing code (must match on both sides)'),
+                  style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.6)),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: SelectableText(
+                        p.sas!,
+                        style: cdMonoStyle(
+                          fontSize: 30,
+                          weight: FontWeight.w800,
+                          letterSpacing: 5,
+                          color: cs.primary,
+                          shadows: <Shadow>[Shadow(color: cs.primary.withValues(alpha: 0.45), blurRadius: 14)],
+                        ),
+                      ),
+                    ),
+                    CdRoundButton(
+                      icon: Icons.copy_rounded,
+                      tooltip: s.t('复制安全码', 'Copy safety code'),
+                      size: 36,
+                      onPressed: () => _copy(p.sas!, s.t('安全码', 'safety code')),
+                    ),
+                  ],
+                ),
+                if (fp != null && fp.length >= 16) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Text(
+                    '${s.t('密钥指纹', 'Key fingerprint')}: ${fp.substring(0, 16)}',
+                    style: cdMonoStyle(fontSize: 10.5, color: cs.onSurface.withValues(alpha: 0.45), letterSpacing: 0.6),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSavedCard(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    return CdGlass(
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.check_circle_rounded, color: cs.primary, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SelectableText(
+              '${s.t('已保存到', 'Saved to')}  $_savedPath',
+              style: cdMonoStyle(fontSize: 11.5, color: cs.onSurface.withValues(alpha: 0.78)),
+            ),
+          ),
+          CdRoundButton(
+            icon: Icons.copy_rounded,
+            tooltip: s.t('复制保存路径', 'Copy path'),
+            size: 34,
+            onPressed: () => _copy(_savedPath!, s.t('保存路径', 'save path')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 设置面板
+  // ---------------------------------------------------------------------------
+
+  Widget _buildSettingsPanel(BuildContext context, ColorScheme cs) {
+    final s = context.s;
+    final theme = CdThemeStore.instance.value;
+    final lang = CdLangStore.instance.value;
+    return _panelScaffold(
+      context,
+      title: s.t('设置', 'Settings'),
+      icon: Icons.tune_rounded,
+      onBack: _backHome,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          CdGlass(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                CdSectionTitle(s.t('主题', 'Theme'), icon: Icons.palette_outlined),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints c) {
+                    final perRow = c.maxWidth >= 560 ? 4 : (c.maxWidth >= 300 ? 2 : 1);
+                    final itemWidth = ((c.maxWidth - 10 * (perRow - 1)) / perRow).clamp(116.0, 186.0);
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: CdIntroTheme.all
+                          .map((t) => _ThemeSwatch(
+                                theme: t,
+                                width: itemWidth,
+                                selected: t.id == theme.id,
+                                onTap: () => CdThemeStore.instance.select(t),
+                              ))
+                          .toList(),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          CdGlass(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                CdSectionTitle(s.t('语言', 'Language'), icon: Icons.translate_rounded),
+                const SizedBox(height: 12),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: _ChoiceTile(
+                        label: '简体中文',
+                        sub: 'ZH',
+                        selected: lang == CdLang.zh,
+                        onTap: () => CdLangStore.instance.select(CdLang.zh),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _ChoiceTile(
+                        label: 'English',
+                        sub: 'EN',
+                        selected: lang == CdLang.en,
+                        onTap: () => CdLangStore.instance.select(CdLang.en),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          CdGlass(
+            padding: EdgeInsets.zero,
+            child: Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                iconColor: cs.primary,
+                collapsedIconColor: cs.primary.withValues(alpha: 0.7),
+                leading: Icon(Icons.tune_rounded, color: cs.primary, size: 20),
+                title: Text(
+                  s.t('高级设置（手动模式）', 'Advanced (Manual Mode)'),
+                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    s.t('自定义加密模式 / 手动填服务器与房间码 / 保存目录 / 设备名', 'Custom key mode, signaling server, room code, save folder, device name'),
+                    style: TextStyle(fontSize: 11.5, color: cs.onSurface.withValues(alpha: 0.5)),
                   ),
                 ),
+                shape: const Border(),
+                collapsedShape: const Border(),
+                expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _buildConfigBody(cs),
+                  const Divider(height: 26),
+                  _buildActionBody(cs),
+                ],
               ),
-          ],
-        ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _buildLogsCard(cs),
+          const SizedBox(height: 14),
+          CdGlass(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.help_outline_rounded, color: cs.primary, size: 19),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'CryptDrop v$kCdVersion',
+                    style: cdMonoStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7), weight: FontWeight.w600, letterSpacing: 0.8),
+                  ),
+                ),
+                CdActionButton(
+                  label: s.t('怎么用', 'How to Use'),
+                  icon: Icons.menu_book_rounded,
+                  kind: CdActionKind.ghost,
+                  height: 42,
+                  fontSize: 13,
+                  onPressed: _showHelp,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 高级设置（原手动界面，默认折叠）
-  // ---------------------------------------------------------------------------
+  TextStyle _subTitleStyle(ColorScheme cs) => TextStyle(fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: cs.onSurface);
 
-  Widget _buildAdvancedCard(ColorScheme cs) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          leading: const Icon(Icons.tune_rounded),
-          title: const Text('高级设置（手动模式）'),
-          subtitle: const Text('自定义加密模式 / 手动填服务器与房间码 / 保存目录 / 设备名'),
-          shape: const Border(),
-          collapsedShape: const Border(),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildConfigBody(cs),
-            const Divider(height: 28),
-            _buildActionBody(cs),
-          ],
-        ),
-      ),
-    );
-  }
+  TextStyle _hintStyle(ColorScheme cs) => TextStyle(fontSize: 12, height: 1.5, color: cs.onSurface.withValues(alpha: 0.56));
 
   Widget _buildConfigBody(ColorScheme cs) {
+    final s = context.s;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('1. 加密模式', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
+      children: <Widget>[
+        Text(s.t('1. 加密模式', '1. Key Mode'), style: _subTitleStyle(cs)),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
-          runSpacing: 4,
+          runSpacing: 8,
           children: CdKeyMode.values.map((m) {
+            final selected = _mode == m;
             return ChoiceChip(
-              label: Text(m.label),
-              selected: _mode == m,
-              onSelected: _busy ? null : (v) => setState(() => _mode = m),
+              label: Text(_modeTitle(m)),
+              selected: selected,
+              showCheckmark: false,
+              onSelected: _busy ? null : (bool v) => setState(() => _mode = m),
+              backgroundColor: cs.surface.withValues(alpha: 0.6),
+              selectedColor: cs.primary.withValues(alpha: 0.20),
+              side: BorderSide(color: cs.primary.withValues(alpha: selected ? 0.9 : 0.22)),
+              labelStyle: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: selected ? cs.primary : cs.onSurface.withValues(alpha: 0.78),
+              ),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              visualDensity: VisualDensity.compact,
             );
           }).toList(),
         ),
-        if (_mode == CdKeyMode.password) ...[
-          const SizedBox(height: 12),
+        if (_mode == CdKeyMode.password) ...<Widget>[
+          const SizedBox(height: 14),
           TextField(
             controller: _passwordCtrl,
             enabled: !_busy,
             obscureText: _obscurePassword,
             decoration: InputDecoration(
-              labelText: '共享口令（双方一致，建议 12 位以上）',
-              border: const OutlineInputBorder(),
-              prefixIcon: const Icon(Icons.key),
+              labelText: s.t('共享口令（双方一致，建议 12 位以上）', 'Shared passphrase (same on both sides, 12+ chars recommended)'),
+              prefixIcon: const Icon(Icons.key_rounded),
               suffixIcon: IconButton(
-                tooltip: _obscurePassword ? '显示口令' : '隐藏口令',
+                tooltip: _obscurePassword ? s.t('显示口令', 'Show passphrase') : s.t('隐藏口令', 'Hide passphrase'),
                 onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                 icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
               ),
             ),
           ),
         ],
-        if (_mode == CdKeyMode.preshared) ...[
-          const SizedBox(height: 12),
+        if (_mode == CdKeyMode.preshared) ...<Widget>[
+          const SizedBox(height: 14),
           TextField(
             controller: _pskCtrl,
             enabled: !_busy,
             decoration: InputDecoration(
-              labelText: '预共享密钥（52 位 Base32）',
-              border: const OutlineInputBorder(),
-              prefixIcon: const Icon(Icons.vpn_key),
+              labelText: s.t('预共享密钥（52 位 Base32）', 'Pre-shared key (52 Base32 chars)'),
+              prefixIcon: const Icon(Icons.vpn_key_rounded),
               suffixIcon: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [
+                children: <Widget>[
                   IconButton(
-                    tooltip: '复制密钥',
-                    onPressed: _pskCtrl.text.isEmpty ? null : () => _copy(_pskCtrl.text.trim(), '预共享密钥'),
-                    icon: const Icon(Icons.copy, size: 18),
+                    tooltip: s.t('复制密钥', 'Copy key'),
+                    onPressed: _pskCtrl.text.isEmpty ? null : () => _copy(_pskCtrl.text.trim(), s.t('预共享密钥', 'pre-shared key')),
+                    icon: const Icon(Icons.copy_rounded, size: 18),
                   ),
                   IconButton(
-                    tooltip: '生成新密钥',
+                    tooltip: s.t('生成新密钥', 'Generate new key'),
                     onPressed: _busy ? null : () => setState(() => _pskCtrl.text = CdUtil.randomBase32(32)),
-                    icon: const Icon(Icons.refresh),
+                    icon: const Icon(Icons.refresh_rounded, size: 20),
                   ),
                 ],
               ),
@@ -1136,15 +1861,18 @@ class _HomePageState extends State<HomePage> {
         ],
         if (_mode == CdKeyMode.ecdh)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(top: 10),
             child: Text(
-              '双方核对 6 位安全码（或扫对方屏幕上的二维码）确认无中间人；无需预置口令。',
-              style: Theme.of(context).textTheme.bodySmall,
+              s.t(
+                '双方核对 6 位安全码（或扫对方屏幕上的二维码）确认无中间人；无需预置口令。',
+                'Compare the 6-digit safety code (or scan the QR on the other screen) to rule out a man-in-the-middle. No pre-shared secret needed.',
+              ),
+              style: _hintStyle(cs),
             ),
           ),
-        const Divider(height: 24),
-        Text('2. 信令与房间', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
+        const Divider(height: 28),
+        Text(s.t('2. 信令与房间', '2. Signaling & Room'), style: _subTitleStyle(cs)),
+        const SizedBox(height: 10),
         TextField(
           controller: _serverCtrl,
           enabled: !_busy,
@@ -1152,61 +1880,60 @@ class _HomePageState extends State<HomePage> {
           autocorrect: false,
           onChanged: (_) => _manualServer = true,
           decoration: InputDecoration(
-            labelText: '信令服务器（ws:// 或 wss://）',
-            hintText: Platform.isAndroid ? '如 ws://192.168.1.10:8787' : 'ws://127.0.0.1:8787',
+            labelText: s.t('信令服务器（ws:// 或 wss://）', 'Signaling server (ws:// or wss://)'),
+            hintText: Platform.isAndroid ? 'ws://192.168.1.10:8787' : 'ws://127.0.0.1:8787',
             helperText: _manualServer
-                ? '已启用手动服务器（快速模式也会用它）；点右侧按钮可改回自动探测本机'
-                : '自动模式：电脑端点「发送文件」会自动启动本机信令服务器',
-            border: const OutlineInputBorder(),
+                ? s.t('已启用手动服务器（快速模式也会用它）；点右侧按钮可改回自动探测本机', 'Manual server enabled (also used by quick mode); tap the button to reset to auto')
+                : s.t('自动模式：电脑端点「传输文件」会自动启动本机信令服务器', 'Auto: Transfer Files starts the local signaling server automatically on desktop'),
+            helperMaxLines: 2,
             prefixIcon: const Icon(Icons.dns_outlined),
             suffixIcon: _manualServer
                 ? IconButton(
-                    tooltip: '改回自动（自动启动本机服务器）',
+                    tooltip: s.t('改回自动（自动启动本机服务器）', 'Reset to auto (start local server)'),
                     onPressed: _busy ? null : _resetAutoServer,
                     icon: const Icon(Icons.restart_alt_rounded),
                   )
                 : null,
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         Row(
-          children: [
+          children: <Widget>[
             Expanded(
               child: TextField(
                 controller: _roomCtrl,
                 enabled: !_busy,
                 maxLength: 6,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  labelText: '6 位房间码',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: s.t('6 位房间码', '6-digit room code'),
                   counterText: '',
-                  prefixIcon: Icon(Icons.meeting_room_outlined),
+                  prefixIcon: const Icon(Icons.meeting_room_outlined),
                 ),
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]'))],
+                inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]'))],
               ),
             ),
             const SizedBox(width: 8),
-            IconButton.filledTonal(
-              tooltip: '随机房间码',
+            CdRoundButton(
+              icon: Icons.shuffle_rounded,
+              tooltip: s.t('随机房间码', 'Random room code'),
               onPressed: _busy ? null : () => setState(() => _roomCtrl.text = CdUtil.generateRoom()),
-              icon: const Icon(Icons.shuffle),
             ),
-            IconButton.filledTonal(
-              tooltip: '复制房间码',
-              onPressed: () => _copy(CdUtil.normalizeRoom(_roomCtrl.text), '房间码'),
-              icon: const Icon(Icons.copy),
+            const SizedBox(width: 6),
+            CdRoundButton(
+              icon: Icons.copy_rounded,
+              tooltip: s.t('复制房间码', 'Copy room code'),
+              onPressed: () => _copy(CdUtil.normalizeRoom(_roomCtrl.text), s.t('房间码', 'room code')),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         TextField(
           controller: _deviceNameCtrl,
           enabled: !_busy,
-          decoration: const InputDecoration(
-            labelText: '设备名称（对端可见）',
-            border: OutlineInputBorder(),
-            prefixIcon: Icon(Icons.devices),
+          decoration: InputDecoration(
+            labelText: s.t('设备名称（对端可见）', 'Device name (shown to peer)'),
+            prefixIcon: const Icon(Icons.devices_rounded),
           ),
         ),
       ],
@@ -1214,119 +1941,151 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildActionBody(ColorScheme cs) {
+    final s = context.s;
     final selectedName = _selectedFile?.split(Platform.pathSeparator).last;
     final selectedLabel = _selectedFile == null
-        ? '选择要发送的文件'
-        : '已选: $selectedName${_selectedFileSize == null ? '' : '（${CdUtil.prettySize(_selectedFileSize!)}）'}';
+        ? s.t('选择要发送的文件', 'Choose a file to send')
+        : '${s.t('已选', 'Selected')}: $selectedName${_selectedFileSize == null ? '' : '  (${CdUtil.prettySize(_selectedFileSize!)})'}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('3. 选择角色与文件', style: Theme.of(context).textTheme.titleMedium),
+      children: <Widget>[
+        Text(s.t('3. 选择角色与文件', '3. Role & File'), style: _subTitleStyle(cs)),
         const SizedBox(height: 10),
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: true, label: Text('发送文件'), icon: Icon(Icons.upload_file)),
-            ButtonSegment(value: false, label: Text('接收文件'), icon: Icon(Icons.download)),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: _ChoiceTile(
+                label: s.t('发送文件', 'Send Files'),
+                icon: Icons.upload_rounded,
+                selected: _isSender,
+                onTap: _busy ? null : () => setState(() => _isSender = true),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _ChoiceTile(
+                label: s.t('接收文件', 'Receive Files'),
+                icon: Icons.download_rounded,
+                selected: !_isSender,
+                onTap: _busy ? null : () => setState(() => _isSender = false),
+              ),
+            ),
           ],
-          selected: {_isSender},
-          onSelectionChanged: _busy ? null : (s) => setState(() => _isSender = s.first),
         ),
         const SizedBox(height: 12),
         if (_isSender)
-          OutlinedButton.icon(
+          CdActionButton(
+            label: selectedLabel,
+            icon: Icons.folder_open_rounded,
+            kind: CdActionKind.ghost,
+            width: double.infinity,
+            height: 50,
+            fontSize: 13.5,
             onPressed: _busy ? null : _pickFile,
-            icon: const Icon(Icons.folder_open),
-            label: Text(selectedLabel, overflow: TextOverflow.ellipsis),
           )
         else if (Platform.isAndroid)
-          OutlinedButton.icon(
+          CdActionButton(
+            label: s.t('保存位置：系统「下载/CryptDrop」', 'Save to: Downloads/CryptDrop'),
+            icon: Icons.download_done_rounded,
+            kind: CdActionKind.ghost,
+            width: double.infinity,
+            height: 50,
+            fontSize: 13.5,
             onPressed: null,
-            icon: const Icon(Icons.download_done_outlined),
-            label: const Text('保存位置：系统「下载/CryptDrop」', overflow: TextOverflow.ellipsis),
           )
         else
-          OutlinedButton.icon(
+          CdActionButton(
+            label: _saveDir == null ? s.t('保存位置：默认下载目录', 'Save to: default Downloads folder') : '${s.t('保存位置', 'Save to')}: $_saveDir',
+            icon: Icons.save_alt_rounded,
+            kind: CdActionKind.ghost,
+            width: double.infinity,
+            height: 50,
+            fontSize: 13.5,
             onPressed: _busy ? null : _pickSaveDir,
-            icon: const Icon(Icons.save_alt),
-            label: Text(
-              _saveDir == null ? '保存位置：默认下载目录' : '保存位置: $_saveDir',
-              overflow: TextOverflow.ellipsis,
-            ),
           ),
         const SizedBox(height: 14),
-        FilledButton.icon(
-          onPressed: _busy ? null : _start,
-          icon: const Icon(Icons.play_arrow_rounded),
-          label: Text(_busy ? '传输进行中...' : '开始加密传输'),
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+        CdActionButton(
+          label: _busy ? s.t('传输进行中…', 'Transfer in progress…') : s.t('开始加密传输', 'Start Secure Transfer'),
+          icon: Icons.play_arrow_rounded,
+          kind: CdActionKind.primary,
+          width: double.infinity,
+          height: 52,
+          fontSize: 15,
+          onPressed: _busy ? null : _manualStart,
         ),
       ],
     );
   }
 
   Widget _buildLogsCard(ColorScheme cs) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.terminal, size: 18),
-                const SizedBox(width: 6),
-                Text('运行日志', style: Theme.of(context).textTheme.titleSmall),
-                const Spacer(),
+    final s = context.s;
+    final deep = Color.lerp(cs.surface, Colors.black, 0.30)!;
+    return CdGlass(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          CdSectionTitle(
+            s.t('运行日志', 'Activity Log'),
+            icon: Icons.terminal_rounded,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
                 TextButton(
-                  onPressed: _logs.isEmpty ? null : () => _copy(_logs.reversed.join('\n'), '日志'),
-                  child: const Text('复制'),
+                  onPressed: _logs.isEmpty ? null : () => _copy(_logs.reversed.join('\n'), s.t('日志', 'log')),
+                  child: Text(s.t('复制', 'Copy')),
                 ),
-                TextButton(onPressed: () => setState(() => _logs.clear()), child: const Text('清空')),
+                TextButton(
+                  onPressed: _logs.isEmpty ? null : () => setState(() => _logs.clear()),
+                  child: Text(s.t('清空', 'Clear')),
+                ),
               ],
             ),
-            Container(
-              height: 200,
-              width: double.infinity,
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  _logs.isEmpty ? '暂无日志' : _logs.join('\n'),
-                  style: const TextStyle(fontSize: 11.5, fontFamily: 'Consolas'),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            height: 176,
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: deep.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: cs.primary.withValues(alpha: 0.16)),
+            ),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                _logs.isEmpty ? s.t('暂无日志', 'No activity yet') : _logs.join('\n'),
+                style: cdMonoStyle(
+                  fontSize: 11,
+                  height: 1.55,
+                  color: _logs.isEmpty ? cs.onSurface.withValues(alpha: 0.35) : cs.onSurface.withValues(alpha: 0.78),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
+// -----------------------------------------------------------------------------
+// 接收文件：附近设备 + 邀请码输入
+// -----------------------------------------------------------------------------
 
-class _ReceiveChoice {
-  final CdInvite? invite;
-  final CdLanBeacon? beacon;
+class _ReceivePicker extends StatefulWidget {
+  const _ReceivePicker({required this.onBeacon, required this.onInvite});
 
-  const _ReceiveChoice.invite(CdInvite this.invite) : beacon = null;
-  const _ReceiveChoice.beacon(CdLanBeacon this.beacon) : invite = null;
-}
-
-/// 「接收文件」选择器：上半部分自动列出同一 Wi-Fi 正在发送文件的设备（点一下就连），
-/// 下半部分支持粘贴邀请码（CD3 公网 / CD2 局域网 / CD1 服务器）。
-class _ReceivePickerDialog extends StatefulWidget {
-  const _ReceivePickerDialog();
+  final ValueChanged<CdLanBeacon> onBeacon;
+  final ValueChanged<CdInvite> onInvite;
 
   @override
-  State<_ReceivePickerDialog> createState() => _ReceivePickerDialogState();
+  State<_ReceivePicker> createState() => _ReceivePickerState();
 }
 
-class _ReceivePickerDialogState extends State<_ReceivePickerDialog> {
-  final _browser = CdLanBrowser();
-  final _inviteCtrl = TextEditingController();
+class _ReceivePickerState extends State<_ReceivePicker> {
+  final CdLanBrowser _browser = CdLanBrowser();
+  final TextEditingController _inviteCtrl = TextEditingController();
   String? _err;
   String? _browseError;
   bool _starting = true;
@@ -1357,141 +2116,408 @@ class _ReceivePickerDialogState extends State<_ReceivePickerDialog> {
     super.dispose();
   }
 
-  void _submitInvite() {
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final t = data?.text?.trim() ?? '';
+    if (t.isNotEmpty && mounted) {
+      setState(() {
+        _inviteCtrl.text = t;
+        _err = null;
+      });
+    }
+  }
+
+  void _submit() {
     final inv = CdInvite.tryParse(_inviteCtrl.text);
     if (inv == null) {
-      setState(() => _err = '邀请码格式不对，应形如：\nCD3 8F3K2Q 7c1f9a20b3d4e5f6 wss://broker.emqx.io:8084/mqtt');
+      setState(() => _err = cdT(
+            '邀请码格式不对，应形如：\nCD3 8F3K2Q 7c1f9a20b3d4e5f6 wss://broker.emqx.io:8084/mqtt',
+            'Invalid invite code. Expected something like:\nCD3 8F3K2Q 7c1f9a20b3d4e5f6 wss://broker.emqx.io:8084/mqtt',
+          ));
       return;
     }
-    Navigator.pop(context, _ReceiveChoice.invite(inv));
+    widget.onInvite(inv);
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = context.s;
     final cs = Theme.of(context).colorScheme;
     final beacons = _browser.beacons;
-    return AlertDialog(
-      title: const Row(children: [
-        Icon(Icons.download_rounded),
-        SizedBox(width: 8),
-        Flexible(child: Text('接收文件')),
-      ]),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.wifi_find_rounded, size: 18, color: cs.primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text('同一 Wi-Fi 的附近设备', style: Theme.of(context).textTheme.titleSmall),
-                  ),
-                  if (_starting) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Icon(Icons.wifi_find_rounded, size: 17, color: cs.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                s.t('同一 Wi-Fi 的附近设备', 'Nearby devices on this Wi-Fi'),
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, letterSpacing: 0.5),
               ),
-              const SizedBox(height: 6),
-              if (beacons.isNotEmpty)
-                ...beacons.map((b) => Card(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        dense: true,
-                        leading: CircleAvatar(
-                          backgroundColor: cs.primaryContainer,
-                          child: Icon(Icons.send_rounded, size: 18, color: cs.onPrimaryContainer),
-                        ),
-                        title: Text(b.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('待发送 ${b.size > 0 ? CdUtil.prettySize(b.size) : "文件"} · ${b.host}'),
-                        trailing: FilledButton(
-                          onPressed: () => Navigator.pop(context, _ReceiveChoice.beacon(b)),
-                          child: const Text('接收'),
-                        ),
-                        onTap: () => Navigator.pop(context, _ReceiveChoice.beacon(b)),
-                      ),
-                    ))
-              else
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+            ),
+            if (_starting)
+              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+            else if (_browser.listening)
+              CdPill(label: s.t('搜索中', 'Scanning'), icon: Icons.radar_rounded),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (beacons.isNotEmpty)
+          ...beacons.map((CdLanBeacon b) => _buildBeaconTile(context, b))
+        else
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: cs.surface.withValues(alpha: 0.62),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: cs.primary.withValues(alpha: 0.16)),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.wifi_tethering_rounded, color: cs.primary.withValues(alpha: 0.7)),
+                const SizedBox(width: 12),
+                Expanded(
                   child: Text(
                     _starting
-                        ? '正在搜索附近正在发送文件的设备…'
-                        : '还没发现附近设备。请让对方点「发送文件」并保持界面打开（两台设备需在同一个 Wi-Fi）；或者用下方邀请码经公网连接。',
-                    style: Theme.of(context).textTheme.bodySmall,
+                        ? s.t('正在搜索附近正在发送文件的设备…', 'Looking for nearby senders…')
+                        : s.t(
+                            '还没发现附近设备。请让对方点「传输文件」并保持界面打开（两台设备需在同一个 Wi-Fi）；或者用下方邀请码经公网连接。',
+                            'No nearby devices yet. Ask the sender to tap Transfer Files and keep it open (same Wi-Fi), or use an invite code below.',
+                          ),
+                    style: TextStyle(fontSize: 12.5, height: 1.55, color: cs.onSurface.withValues(alpha: 0.66)),
                   ),
                 ),
-              if (_browseError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(_browseError!, style: TextStyle(fontSize: 11.5, color: cs.error)),
-                ),
-              const SizedBox(height: 14),
-              Text('异地/公网：粘贴对方邀请码', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _inviteCtrl,
-                minLines: 1,
-                maxLines: 3,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  hintText: 'CD3 8F3K2Q 7c1f9a20b3d4e5f6 wss://broker.emqx.io:8084/mqtt',
-                  errorText: _err,
-                  errorMaxLines: 3,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
-                onChanged: (_) {
-                  if (_err != null) setState(() => _err = null);
-                },
+              ],
+            ),
+          ),
+        if (_browseError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(_browseError!, style: TextStyle(fontSize: 11.5, color: cs.error)),
+          ),
+        const SizedBox(height: 20),
+        Row(
+          children: <Widget>[
+            Expanded(child: _divider(cs)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                s.t('或粘贴邀请码', 'OR PASTE AN INVITE'),
+                style: cdMonoStyle(fontSize: 10, letterSpacing: 1.6, color: cs.onSurface.withValues(alpha: 0.42), weight: FontWeight.w600),
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  TextButton.icon(
-                    onPressed: () async {
-                      final data = await Clipboard.getData(Clipboard.kTextPlain);
-                      final t = data?.text?.trim() ?? '';
-                      if (t.isNotEmpty) {
-                        setState(() {
-                          _inviteCtrl.text = t;
-                          _err = null;
-                        });
-                      }
-                    },
-                    icon: const Icon(Icons.content_paste_rounded, size: 18),
-                    label: const Text('从剪贴板粘贴'),
+            ),
+            Expanded(child: _divider(cs, reverse: true)),
+          ],
+        ),
+        const SizedBox(height: 16),
+        CdSectionTitle(s.t('异地 / 公网：粘贴对方邀请码', 'Remote / Internet: paste an invite code'), icon: Icons.link_rounded),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _inviteCtrl,
+          minLines: 1,
+          maxLines: 3,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          style: cdMonoStyle(fontSize: 13, color: cs.onSurface, weight: FontWeight.w500),
+          decoration: InputDecoration(
+            hintText: 'CD3 8F3K2Q 7c1f9a20b3d4e5f6 wss://broker.emqx.io:8084/mqtt',
+            errorText: _err,
+            errorMaxLines: 3,
+            prefixIcon: const Icon(Icons.qr_code_rounded, size: 20),
+          ),
+          onChanged: (_) {
+            if (_err != null) setState(() => _err = null);
+          },
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: CdActionButton(
+                label: s.t('粘贴', 'Paste'),
+                icon: Icons.content_paste_rounded,
+                kind: CdActionKind.ghost,
+                height: 50,
+                fontSize: 14,
+                onPressed: _paste,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: CdActionButton(
+                label: s.t('用邀请码连接', 'Connect with Invite'),
+                icon: Icons.link_rounded,
+                kind: CdActionKind.primary,
+                height: 50,
+                fontSize: 14.5,
+                onPressed: _submit,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text(
+          s.t(
+            '邀请码只含房间码和连接地址，不含密钥；连上后双方会显示 6 位安全码，可核对防中间人。',
+            'The invite holds only a room code and address — never keys. After connecting, both sides show a 6-digit safety code to compare.',
+          ),
+          style: TextStyle(fontSize: 11.5, height: 1.5, color: cs.onSurface.withValues(alpha: 0.46)),
+        ),
+      ],
+    );
+  }
+
+  Widget _divider(ColorScheme cs, {bool reverse = false}) {
+    final colors = <Color>[cs.primary.withValues(alpha: 0.0), cs.primary.withValues(alpha: 0.24)];
+    return Container(
+      height: 1,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: reverse ? colors.reversed.toList() : colors),
+      ),
+    );
+  }
+
+  Widget _buildBeaconTile(BuildContext context, CdLanBeacon b) {
+    final s = context.s;
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => widget.onBeacon(b),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: cs.surface.withValues(alpha: 0.82),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: cs.primary.withValues(alpha: 0.22)),
+            ),
+            child: Row(
+              children: <Widget>[
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: cs.primary.withValues(alpha: 0.14)),
+                  child: Icon(Icons.send_rounded, size: 17, color: cs.primary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(b.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${b.size > 0 ? CdUtil.prettySize(b.size) : s.t('文件', 'File')}  ·  ${b.host}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: cs.onSurface.withValues(alpha: 0.55)),
+                      ),
+                    ],
                   ),
-                  FilledButton.icon(
-                    onPressed: _submitInvite,
-                    icon: const Icon(Icons.link_rounded, size: 18),
-                    label: const Text('用邀请码连接'),
+                ),
+                const SizedBox(width: 8),
+                CdPill(label: s.t('接收', 'Receive'), icon: Icons.arrow_forward_rounded, filled: true),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 设置页小组件：主题色板 / 单选磁贴
+// -----------------------------------------------------------------------------
+
+class _ThemeSwatch extends StatefulWidget {
+  const _ThemeSwatch({required this.theme, required this.width, required this.selected, required this.onTap});
+
+  final CdIntroTheme theme;
+  final double width;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_ThemeSwatch> createState() => _ThemeSwatchState();
+}
+
+class _ThemeSwatchState extends State<_ThemeSwatch> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.theme;
+    final sel = widget.selected;
+    final hov = _hover;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          width: widget.width,
+          padding: const EdgeInsets.all(11),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[
+                Color.lerp(t.bg, t.primary, sel ? 0.24 : (hov ? 0.14 : 0.08))!,
+                t.bg,
+              ],
+            ),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+              color: t.primary.withValues(alpha: sel ? 0.95 : (hov ? 0.55 : 0.22)),
+              width: sel ? 1.6 : 1,
+            ),
+            boxShadow: sel
+                ? <BoxShadow>[BoxShadow(color: t.primary.withValues(alpha: 0.34), blurRadius: 20, spreadRadius: -4)]
+                : const <BoxShadow>[],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(colors: <Color>[t.primary, t.accent]),
+                      boxShadow: <BoxShadow>[BoxShadow(color: t.primary.withValues(alpha: 0.6), blurRadius: 10)],
+                    ),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    sel ? Icons.check_circle_rounded : Icons.circle_outlined,
+                    size: sel ? 17 : 15,
+                    color: t.primary.withValues(alpha: sel ? 1 : 0.35),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 10),
               Text(
-                '邀请码只含房间码和连接地址，不含密钥；连上后界面会显示 6 位安全码，可与对方核对防中间人。',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11.5),
+                t.nameZh,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color.lerp(Colors.white, t.primary, 0.1)),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                t.nameEn,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: cdMonoStyle(fontSize: 9.5, letterSpacing: 1.1, color: t.primary.withValues(alpha: 0.8), weight: FontWeight.w700),
               ),
             ],
           ),
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-      ],
+    );
+  }
+}
+
+class _ChoiceTile extends StatefulWidget {
+  const _ChoiceTile({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.sub,
+    this.icon,
+  });
+
+  final String label;
+  final String? sub;
+  final IconData? icon;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  State<_ChoiceTile> createState() => _ChoiceTileState();
+}
+
+class _ChoiceTileState extends State<_ChoiceTile> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sel = widget.selected;
+    final hov = _hover && widget.onTap != null;
+    return MouseRegion(
+      cursor: widget.onTap == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 170),
+          height: 54,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: sel
+                ? cs.primary.withValues(alpha: 0.18)
+                : Color.lerp(cs.surface, cs.primary, hov ? 0.10 : 0.04)!.withValues(alpha: 0.86),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: cs.primary.withValues(alpha: sel ? 0.88 : (hov ? 0.5 : 0.20)),
+              width: sel ? 1.4 : 1,
+            ),
+            boxShadow: sel
+                ? <BoxShadow>[BoxShadow(color: cs.primary.withValues(alpha: 0.18), blurRadius: 18, spreadRadius: -6)]
+                : const <BoxShadow>[],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              if (sel)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Icon(Icons.check_circle_rounded, size: 16, color: cs.primary),
+                )
+              else if (widget.icon != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Icon(widget.icon, size: 16, color: cs.primary.withValues(alpha: 0.75)),
+                ),
+              Flexible(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: sel ? cs.onSurface : cs.onSurface.withValues(alpha: 0.82),
+                  ),
+                ),
+              ),
+              if (widget.sub != null) ...<Widget>[
+                const SizedBox(width: 6),
+                Text(
+                  widget.sub!,
+                  style: TextStyle(fontSize: 10.5, color: cs.onSurface.withValues(alpha: 0.42)),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

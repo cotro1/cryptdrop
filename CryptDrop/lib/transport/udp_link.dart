@@ -41,8 +41,10 @@ class CdUdpLink {
   // 导致分片永远无法集齐。这里改成小批量、跨事件循环轮询发送（配合调大的 socket 缓冲）。
   final ListQueue<_PendingFrag> _fragQueue = ListQueue<_PendingFrag>();
   Timer? _fragPumpTimer;
+  DateTime? _fragBlockedAt;
   static const int _fragBatchSize = 64;
   static const int _maxQueuedFragments = 20000;
+  static const Duration _fragBlockedGiveUp = Duration(milliseconds: 2500);
 
   /// 收到非 ACK 的加密数据包（由可靠通道解码后回调）
   Future<void> Function(int type, Uint8List plaintext)? onDelivered;
@@ -316,13 +318,42 @@ class CdUdpLink {
     final socket = _socket;
     if (socket == null) return;
     var sent = 0;
+    var blocked = false;
     while (_fragQueue.isNotEmpty && sent < _fragBatchSize) {
-      final item = _fragQueue.removeFirst();
-      sent++;
+      final item = _fragQueue.first;
+      var ok = false;
       try {
-        socket.send(item.datagram, item.peer.address, item.peer.port);
-      } catch (_) {}
+        // 注意：Windows 上内核发送缓冲满时 send 返回 0 而不是抛异常；
+        // 早期实现直接吞掉导致整片分片静默丢失、对端永远无法重组（E2E 偶发超时的根因）。
+        ok = socket.send(item.datagram, item.peer.address, item.peer.port) == item.datagram.length;
+      } catch (_) {
+        ok = false;
+      }
+      if (!ok) {
+        blocked = true;
+        break;
+      }
+      _fragQueue.removeFirst();
+      sent++;
     }
+    if (_fragQueue.isEmpty) {
+      _fragBlockedAt = null;
+      return;
+    }
+    if (blocked) {
+      final now = DateTime.now();
+      _fragBlockedAt ??= now;
+      if (now.difference(_fragBlockedAt!) > _fragBlockedGiveUp) {
+        // 长时间发不出去（对端不可达等）：丢掉队首这个分片并重置计时，
+        // 整包由可靠通道重传，避免队列无限积压。
+        _fragQueue.removeFirst();
+        _fragBlockedAt = null;
+      }
+      // 短暂退避等内核缓冲腾空，稍后继续；绝不丢弃正常情况下的分片
+      _fragPumpTimer = Timer(const Duration(milliseconds: 2), _pumpFragments);
+      return;
+    }
+    _fragBlockedAt = null;
     if (_fragQueue.isNotEmpty) {
       _fragPumpTimer = Timer(Duration.zero, _pumpFragments);
     }
@@ -358,6 +389,7 @@ class CdUdpLink {
     _closed = true;
     _fragPumpTimer?.cancel();
     _fragPumpTimer = null;
+    _fragBlockedAt = null;
     _fragQueue.clear();
     _punchTimer?.cancel();
     _stunWaiter?.complete(null);

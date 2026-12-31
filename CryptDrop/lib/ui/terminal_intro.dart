@@ -5,6 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_theme.dart';
+
+export 'app_theme.dart' show CdIntroTheme;
+
 /// 是否默认在桌面端展示开机终端动画（Android/iOS 不展示；测试环境与显式关闭时跳过）。
 bool defaultShowDesktopIntro() {
   if (Platform.isAndroid || Platform.isIOS) return false;
@@ -25,93 +29,6 @@ const List<String> _monoFallback = <String>[
   'PingFang SC',
   'monospace',
 ];
-
-/// 开机动画主题
-class CdIntroTheme {
-  final String id;
-  final String nameEn;
-  final String nameZh;
-  final Color bg;
-  final Color primary;
-  final Color accent;
-  final Color dim;
-
-  const CdIntroTheme({
-    required this.id,
-    required this.nameEn,
-    required this.nameZh,
-    required this.bg,
-    required this.primary,
-    required this.accent,
-    required this.dim,
-  });
-
-  static const List<CdIntroTheme> all = <CdIntroTheme>[
-    CdIntroTheme(
-      id: 'matrix',
-      nameEn: 'MATRIX',
-      nameZh: '骇客帝国',
-      bg: Color(0xFF000603),
-      primary: Color(0xFF00FF66),
-      accent: Color(0xFFC8FFD8),
-      dim: Color(0xFF0C7A37),
-    ),
-    CdIntroTheme(
-      id: 'amber',
-      nameEn: 'AMBER CRT',
-      nameZh: '复古琥珀',
-      bg: Color(0xFF0A0600),
-      primary: Color(0xFFFFB000),
-      accent: Color(0xFFFFE2A8),
-      dim: Color(0xFF6B4500),
-    ),
-    CdIntroTheme(
-      id: 'cyber',
-      nameEn: 'CYBER NEON',
-      nameZh: '赛博霓虹',
-      bg: Color(0xFF06010F),
-      primary: Color(0xFF00F0FF),
-      accent: Color(0xFFFF2BD6),
-      dim: Color(0xFF4B2C8A),
-    ),
-    CdIntroTheme(
-      id: 'ice',
-      nameEn: 'GLACIER ICE',
-      nameZh: '极地寒冰',
-      bg: Color(0xFF01060D),
-      primary: Color(0xFF8BE0FF),
-      accent: Color(0xFFF2FBFF),
-      dim: Color(0xFF1D567A),
-    ),
-    CdIntroTheme(
-      id: 'crimson',
-      nameEn: 'CRIMSON ALERT',
-      nameZh: '赤红警戒',
-      bg: Color(0xFF0C0000),
-      primary: Color(0xFFFF3B4A),
-      accent: Color(0xFFFFD0D4),
-      dim: Color(0xFF6E141E),
-    ),
-    CdIntroTheme(
-      id: 'vapor',
-      nameEn: 'VAPORWAVE',
-      nameZh: '蒸汽波',
-      bg: Color(0xFF12041A),
-      primary: Color(0xFFFF71CE),
-      accent: Color(0xFF01CDFE),
-      dim: Color(0xFF6A3A8A),
-    ),
-    CdIntroTheme(
-      id: 'mono',
-      nameEn: 'MONOCHROME',
-      nameZh: '极简白噪',
-      bg: Color(0xFF070707),
-      primary: Color(0xFFF2F2F2),
-      accent: Color(0xFFFFFFFF),
-      dim: Color(0xFF5C5C5C),
-    ),
-  ];
-}
 
 // ---------------------------------------------------------------------------
 // ASCII Logo 字形（ANSI Shadow 风格，按行拼成两行 CRYPT / DROP）
@@ -220,13 +137,17 @@ class CdIntroGate extends StatefulWidget {
   State<CdIntroGate> createState() => _CdIntroGateState();
 }
 
-class _CdIntroGateState extends State<CdIntroGate> {
+class _CdIntroGateState extends State<CdIntroGate> with SingleTickerProviderStateMixin {
   late bool _showIntro;
+  bool _revealed = false;
+  late final AnimationController _leave;
 
   @override
   void initState() {
     super.initState();
     _showIntro = widget.enabled ?? defaultShowDesktopIntro();
+    _revealed = !_showIntro;
+    _leave = AnimationController(vsync: this, duration: const Duration(milliseconds: 820));
   }
 
   @override
@@ -234,26 +155,70 @@ class _CdIntroGateState extends State<CdIntroGate> {
     super.didUpdateWidget(oldWidget);
     if (widget.enabled != null && widget.enabled != oldWidget.enabled) {
       _showIntro = widget.enabled!;
+      _revealed = !_showIntro;
+      _leave.value = 0;
     }
   }
 
   @override
+  void dispose() {
+    _leave.dispose();
+    super.dispose();
+  }
+
+  /// 开机动画结束/跳过：主界面在底层淡入并从 96% 轻微放大，同时动画层淡出上浮，再移除动画层。
+  void _beginReveal() {
+    if (_revealed) return;
+    setState(() => _revealed = true);
+    _leave.forward(from: 0).whenComplete(() {
+      if (!mounted) return;
+      setState(() => _showIntro = false);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!_showIntro) return widget.child;
+    if (_revealed && !_showIntro) return widget.child;
     return Stack(
       fit: StackFit.expand,
-      children: [
-        widget.child,
-        Positioned.fill(
-          child: CdTerminalIntro(
-            totalDuration: widget.totalDuration,
-            persistTheme: widget.persistTheme,
-            onDone: () {
-              if (!mounted) return;
-              setState(() => _showIntro = false);
-            },
+      children: <Widget>[
+        if (_revealed)
+          KeyedSubtree(
+            key: const ValueKey<String>('cd_gate_child'),
+            child: AnimatedBuilder(
+              animation: _leave,
+              child: widget.child,
+              builder: (context, child) {
+                final t = Curves.easeOutCubic.transform(_leave.value.clamp(0.0, 1.0));
+                return Opacity(
+                  opacity: t,
+                  child: Transform.scale(scale: 0.96 + 0.04 * t, child: child),
+                );
+              },
+            ),
           ),
-        ),
+        if (_showIntro)
+          KeyedSubtree(
+            key: const ValueKey<String>('cd_gate_intro'),
+            child: AnimatedBuilder(
+              animation: _leave,
+              builder: (context, _) {
+                final t = _revealed ? Curves.easeInCubic.transform(_leave.value.clamp(0.0, 1.0)) : 0.0;
+                return Opacity(
+                  opacity: 1 - t,
+                  child: Transform.scale(
+                    scale: 1 + 0.06 * t,
+                    child: CdTerminalIntro(
+                      totalDuration: widget.totalDuration,
+                      persistTheme: widget.persistTheme,
+                      onTheme: CdThemeStore.instance.syncFromIntro,
+                      onDone: _beginReveal,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
       ],
     );
   }
@@ -270,12 +235,16 @@ class CdTerminalIntro extends StatefulWidget {
     this.totalDuration = const Duration(milliseconds: 4200),
     this.persistTheme = true,
     this.initialThemeIndex,
+    this.onTheme,
   });
 
   final VoidCallback onDone;
   final Duration totalDuration;
   final bool persistTheme;
   final int? initialThemeIndex;
+
+  /// 当前主题变化时回调（供主界面/全局主题存储同步，保证动画与程序主题一致）。
+  final ValueChanged<CdIntroTheme>? onTheme;
 
   @override
   State<CdTerminalIntro> createState() => _CdTerminalIntroState();
@@ -321,6 +290,7 @@ class _CdTerminalIntroState extends State<CdTerminalIntro> with TickerProviderSt
             _themeIndex = idx;
             _assets = null;
           });
+          widget.onTheme?.call(CdIntroTheme.all[idx]);
         }
       }).catchError((_) {});
     }
@@ -328,6 +298,7 @@ class _CdTerminalIntroState extends State<CdTerminalIntro> with TickerProviderSt
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _focusNode.requestFocus();
+      widget.onTheme?.call(_theme);
     });
     _main.forward();
   }
@@ -368,6 +339,7 @@ class _CdTerminalIntroState extends State<CdTerminalIntro> with TickerProviderSt
       _themeIndex = next;
       _assets = null;
     });
+    widget.onTheme?.call(CdIntroTheme.all[next]);
     _pulse.forward(from: 0);
     if (widget.persistTheme) {
       SharedPreferences.getInstance().then((prefs) {
@@ -818,7 +790,7 @@ class _IntroPainter extends CustomPainter {
   void _paintFrame(Canvas canvas, double w, double h, double Function(double) X, double Function(double) Y) {
     final topStyle = _style(fontSize: 12.5 * u, color: theme.primary.withValues(alpha: 0.82), weight: FontWeight.w600, letterSpacing: 1.0 * u);
     _draw(canvas, 'CRYPTDROP // SECURE TERMINAL', X(48), Y(16), topStyle);
-    final rightText = 'v1.1.4 · DESKTOP · E2EE';
+    final rightText = 'v$kCdVersion · DESKTOP · E2EE';
     final rightStyle = _style(fontSize: 12.5 * u, color: theme.dim.withValues(alpha: 0.95), letterSpacing: 0.8 * u);
     final rtp = _layout(rightText, rightStyle);
     rtp.paint(canvas, Offset(X(1280 - 48) - rtp.width, Y(16)));

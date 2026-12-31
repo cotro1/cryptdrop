@@ -1,29 +1,20 @@
 # CryptDrop · 端到端加密 P2P 文件传输
 
-一套 Flutter 代码覆盖 **Android / iOS / Windows / Linux**，端到端加密传输文件。**1.1.3 起支持傻瓜式一键传**：同一 Wi-Fi 直接发现直连，异地/公网用 `CD3` 邀请码经公共中继 + UDP 打洞零配置互传，**不需要自建服务器**；也保留自建信令服务器模式，打洞失败自动降级为 **只传密文** 的中继通道。服务端与中继永远无法获得密钥或文件明文。
+一套 Flutter 代码覆盖 **Android / iOS / Windows / Linux**，端到端加密传输文件。**1.1.5 带来全新欢迎界面、7 套主题贯通全程序、中英文双语与传输提速**。**1.1.3 起支持傻瓜式一键传**：同一 Wi-Fi 直接发现直连，异地/公网用 `CD3` 邀请码经公共中继 + UDP 打洞零配置互传，**不需要自建服务器**；也保留自建信令服务器模式，打洞失败自动降级为 **只传密文** 的中继通道。服务端与中继永远无法获得密钥或文件明文。
 
-当前版本 **1.1.3**（`pubspec.yaml`: `1.1.3+5`）。
+当前版本 **1.1.5**（`pubspec.yaml`: `1.1.5+7`）。
 
 ## 程序与安装包（统一存放）
 
-> **所有程序主体（各平台安装包、可执行文件、信令服务器）统一放在 [`release/CryptDrop-1.1.3/`](release/CryptDrop-1.1.3/)**，源码与脚本只在仓库目录，不再散落在根目录。
+> **所有程序主体（各平台安装包、可执行文件、信令服务器）统一放在 [`release/`](release/) 下**，源码与脚本只在仓库目录，不再散落在根目录。当前最新版 **1.1.5** 的 Windows 包在 [`release/CryptDrop-1.1.5/`](release/CryptDrop-1.1.5/)；Android / Linux / iOS 的 1.1.3 安装包保留在 [`release/CryptDrop-1.1.3/`](release/CryptDrop-1.1.3/)（与新版本共用同一套源码与构建脚本）。
 
-`release/CryptDrop-1.1.3/` 内容（另附 `README.md` 与本目录 `SHA256SUMS.txt`）：
+`release/CryptDrop-1.1.5/` 内容（另附 `README.md` 与 `SHA256SUMS.txt`）：
 
 | 文件 | 平台 | 说明 |
 | --- | --- | --- |
-| `CryptDrop-Windows-x64.7z` | Windows x64 | **Windows 客户端（唯一发布包）**：7z 便携版，用 7-Zip / WinRAR / Bandizip 解压后运行 `CryptDrop-Windows-x64\cryptdrop.exe`；须与 `flutter_windows.dll`、`data\`、`CryptDrop-SignalingDaemon.exe` 同目录 |
-| `CryptDrop-Android-universal.apk` | Android | **推荐**：通用包，含 arm64-v8a / armeabi-v7a / x86_64，真机与 x86_64 模拟器都能装 |
-| `CryptDrop-Android-arm64-v8a.apk` | Android | 分架构包（现代真机，体积更小） |
-| `CryptDrop-Android-armeabi-v7a.apk` | Android | 分架构包（32 位老设备） |
-| `CryptDrop-Android-x86_64.apk` | Android | 分架构包（x86_64 模拟器） |
-| `CryptDrop-iOS-1.1.3-unsigned.ipa` | iOS 12.0+ | **免签名** IPA，需用 Sideloadly / AltStore / 爱思助手 以 Apple ID 重签后安装 |
-| `cryptdrop_1.1.3_amd64.deb` | Linux x64 | Debian/Ubuntu 安装包：`sudo apt install ./cryptdrop_1.1.3_amd64.deb` |
-| `CryptDrop-Linux-x64.AppImage` | Linux x64 | 单文件 AppImage：`chmod +x` 后直接运行 |
-| `CryptDrop-Linux-x64.tar.gz` | Linux x64 | 便携版：解压后运行 `./cryptdrop` |
-| `CryptDrop-Server-GUI.exe` | 服务端（Windows） | 图形化信令服务器控制台（一键启停、房间/设备/流量统计、日志、复制地址） |
-| `CryptDrop-SignalingServer.exe` | 服务端（Windows） | 信令服务器命令行版（可部署在公网 Windows VPS） |
-| `CryptDrop-SignalingDaemon.exe` | 桌面端内置组件 | 静默信令守护（无黑窗，默认 `127.0.0.1:8787`），桌面客户端找不到服务器时自动拉起；随 Windows 包分发 |
+| `CryptDrop-Windows-x64.7z` | Windows x64 | **Windows 客户端（唯一发布包）**：7z 便携版（约 18 MB），用 7-Zip / WinRAR / Bandizip 解压后运行 `CryptDrop-Windows-x64\cryptdrop.exe`；须与 `flutter_windows.dll`、`data\`、`CryptDrop-SignalingDaemon.exe` 同目录 |
+
+`release/CryptDrop-1.1.3/` 保留旧版全平台安装包与信令工具：`CryptDrop-Android-universal.apk`（推荐通用包）及 `arm64-v8a / armeabi-v7a / x86_64` 分架构 APK、`CryptDrop-iOS-1.1.3-unsigned.ipa`（免签名，需用 Sideloadly / AltStore / 爱思助手 以 Apple ID 重签）、`cryptdrop_1.1.3_amd64.deb` / `CryptDrop-Linux-x64.AppImage` / `CryptDrop-Linux-x64.tar.gz`、`CryptDrop-Server-GUI.exe`、`CryptDrop-SignalingServer.exe`、`CryptDrop-SignalingDaemon.exe`。
 
 源码与工具目录（根目录）：
 
@@ -33,19 +24,32 @@
 | `signaling/` | 信令服务器源码、配置示例、README、打包脚本（构建输出到 `release/CryptDrop-<版本>/`） |
 | `scripts/` | 四端一键构建/打包脚本（Windows / Android / iOS / Linux）与图标生成脚本 |
 | `docs/PROTOCOL.md` | 完整加密与传输协议规范 |
-| `.github/workflows/build-installers.yml` | GitHub Actions：云端 Linux + iOS 构建，工件上传到 CI Artifacts（源仓库 `cotro1/cryptdrop`） |
-| `release/CryptDrop-1.1.3/` | 本版本全部程序主体 |
+| `.github/workflows/build-installers.yml` | GitHub Actions：云端 Linux / iOS / Windows 构建，工件上传到 CI Artifacts（源仓库 `cotro1/cryptdrop`） |
+| `release/CryptDrop-1.1.5/` | 最新版（Windows）程序主体 |
+| `release/CryptDrop-1.1.3/` | 1.1.3 全平台安装包与信令服务端工具 |
 
-> **各端状态（1.1.3）**
+> **各端状态（1.1.5）**
 >
 > | 平台 | 状态 | 产物 / 验证 |
 > | --- | --- | --- |
-> | Windows x64 | ✅ 已出包 | `CryptDrop-Windows-x64.7z`（唯一 Windows 发布包，19 MB，解压即用 `cryptdrop.exe`，内含 `CryptDrop-SignalingDaemon.exe`；原 `Setup.exe` 与 `.zip` 已从发行版移除；已做双实例实机联调：CD3 邀请码 → 接收方粘贴 → 6 位安全码一致 → 接受并保存 → SHA-256 一致，详见下方 1.1.3 说明） |
-> | Android | ✅ 已出包 | universal + 3 个分架构 APK（本机构建，release 密钥 `CN=CryptDrop` 签名校验通过，`versionCode=5 / versionName=1.1.3`；测试 32 项通过）。本轮未重跑 Android 模拟器/真机联调（UI 与传输逻辑与 Windows 同源） |
-> | Linux x64 | ✅ 已出包 | `.deb`（`cryptdrop_1.1.3_amd64.deb`）/ `.AppImage` / `.tar.gz`（GitHub Actions `ubuntu-22.04` 构建，Flutter 3.27.4；`version.json` 为 1.1.3 build 5；未做 Linux 桌面实机运行测试） |
-> | iOS | ✅ 已出包（免签名） | `CryptDrop-iOS-1.1.3-unsigned.ipa`（GitHub Actions `macos-15-intel` + Xcode 构建）。**未签名**，真机安装需 Apple ID 重签；App Store / TestFlight 分发需 Apple Developer 证书：`TEAM_ID=xxx bash scripts/build_ios.sh signed`；未做 iOS 真机运行测试 |
+> | Windows x64 | ✅ 1.1.5 已出包 | `CryptDrop-Windows-x64.7z`（GitHub Actions `windows-2022` 构建，Flutter 3.27.4 + PyInstaller 打包 `CryptDrop-SignalingDaemon.exe`；含新版开机动画、欢迎界面、主题系统与中英文）；解压即用，原 `Setup.exe` 与 `.zip` 不再发布 |
+> | Android | ⏳ 1.1.5 未出包（1.1.3 APK 仍可用） | 本机可执行 `scripts\build_android.bat` 构建；1.1.3 universal + 3 个分架构 APK 在 `release/CryptDrop-1.1.3/` |
+> | Linux x64 | ⏳ 1.1.5 未出包（1.1.3 包仍可用） | CI 已构建 1.1.5 工件（Actions → `linux-installers`），可按需下载；`.deb` / `.AppImage` / `.tar.gz` 在 `release/CryptDrop-1.1.3/` |
+> | iOS | ⏳ 1.1.5 未出包（1.1.3 IPA 仍可用） | CI 已构建 1.1.5 免签名 IPA 工件（Actions → `ios-unsigned-ipa`）；1.1.3 IPA 在 `release/CryptDrop-1.1.3/` |
 >
-> 说明：本机是 Windows，iOS 与 Linux 原生安装包无法本地交叉编译（WSL 被安全策略禁用、无 Docker），因此由 GitHub Actions 的 macOS / Ubuntu runner 云端构建。
+> 说明：本机是 Windows，iOS 与 Linux 原生安装包由 GitHub Actions 的 macOS / Ubuntu runner 云端构建。
+
+### 1.1.5 新功能（欢迎界面 + 主题系统 + 中英文 + 传输提速）
+
+- **精简欢迎首页**：启动进入只有大标题 `CRYPTDROP` 与三个按钮 —— **传输文件 / 接收文件 / 设置**。点击后在同一主题背景上交叉淡入淡出 + 轻微上滑缩放切换面板，不跳页、不割裂；欢迎页标题与按钮依次上浮入场。
+- **开机动画 → 欢迎页无缝衔接**：终端字符画播完（或按 Enter / 空格 / 点击跳过）后，动画层淡出上浮、欢迎页在底层从 96% 轻微放大淡入，再移除动画层。
+- **7 套主题贯穿全程序**：骇客帝国 MATRIX / 复古琥珀 AMBER CRT / 赛博霓虹 CYBER NEON / 极地寒冰 GLACIER ICE / 赤红警戒 CRIMSON ALERT / 蒸汽波 VAPORWAVE / 极简白噪 MONOCHROME。开机动画随机或切换的主题会直接同步到主界面；在「设置 → 主题」切换立即生效并持久化，下次开机动画与程序保持同一主题。
+- **中英文双语**：设置页「语言」一键切换 简体中文 / English，整页即时切换并持久化；欢迎页、传输、接收、设置、弹窗、提示与日志全部双语。
+- **界面重做**：主题化网格 + 双色光晕 + 扫描线背景、玻璃拟态卡片、霓虹渐变按钮（悬浮上浮、光晕增强、按压水波纹）、渐变发光字标；「接收文件」改为面板内嵌附近设备列表与邀请码输入（不再弹小窗）；传输会话页统一呈现状态、进度、速率、6 位安全码、二维码与保存路径。
+- **设置集中**：主题、语言、高级设置（手动模式：加密方式、信令服务器、房间码、设备名、保存目录、开始加密传输）、运行日志、使用说明都收进「设置」，首页保持干净。
+- **传输提速与稳定性（原 1.1.4 改进一并合入）**：多 isolate 加解密池（`lib/core/crypto_pool.dart`，按核数默认 1~6 worker）；可靠通道大窗口 64 包（兼容旧版 16 包）+ 4 字 SACK 选择性确认掩码；UDP 应用层分片（`CDF1`，20B 头 + 1200B 载荷，>512KB 文件启用，分片队列限速、4MB socket 缓冲、读空 socket）；重传仅在 22s 无 ACK 进展时判超时并在失败时向对端发 cancel；局域网存在时优先 TCP 直连；进度刷新节流 80ms；分片发送在内核缓冲满（`send` 返回 0）时短暂退避重试而不再静默丢片，根治 UDP 直连大文件偶发「对端未确认数据包」超时。
+- **测试**：`flutter test` 共 **44 项**（43 项通过 + 1 项公网 MQTT 中继 E2E 默认跳过）。新增 `test/intro_test.dart`（开机动画、主题切换、衔接过渡）、`test/transport_opt_test.dart`（大窗口/分片/多 isolate）与新版 `test/app_smoke_test.dart`（欢迎页三按钮、主题与语言切换持久化、面板切换、高级手动模式回归）。
+- 版本号 `1.1.5+7`。
 
 ### 1.1.3 新功能（傻瓜式一键传 + 去中心化公网/局域网直连）
 
@@ -90,19 +94,19 @@
 - **可靠的加密传输**：AES-256-GCM 分片加密（64KB/片）+ 滑动窗口 ARQ（累计 + 选择性 ACK）+ 整文件 SHA-256 校验。
 - **异常清理**：取消、对端离开、校验失败都会删除 `.part` 半成品；同名文件自动改名为 `名称 (1).ext`，不覆盖已有文件。
 - **实时反馈**：进度、速率、剩余时间、当前链路（P2P 直连 / 加密中继）、发送方设备名。
-- **响应式界面**：宽屏左右双栏，窄屏单列；右上角「使用说明」内置三步上手。
+- **界面与主题**：欢迎页大标题 + 三个按钮（传输文件 / 接收文件 / 设置）；7 套霓虹主题贯通开机动画与程序界面；支持 简体中文 / English；桌面端带可跳过、可切主题的终端字符画开机动画；宽屏与窄屏手机都自适应。
 
 ## 快速开始
 
 ### 0. 傻瓜模式（推荐，零配置，不需要自己部署服务器）
 
 1. 两端都打开 CryptDrop（Windows 双击 `cryptdrop.exe`，Android 安装 APK）。
-2. **发送方**点「发送文件」→ 选一个文件。界面上会出现一张邀请码卡片（`CD3 ...` + 二维码），等对方连上。
+2. **发送方**点「传输文件」→ 点「选择文件」选一个文件。面板上会出现邀请码（`CD3 ...` + 二维码），等对方连上。
 3. **接收方**点「接收文件」：
-   - **同一个 Wi-Fi**：弹窗上半部「同一 Wi-Fi 的附近设备」会列出对方，**点一下即连**；（也可以直接填对方的 `CD2` 地址）。
-   - **异地/公网**：把发送方的 `CD3` 邀请码粘贴进去（或点「从剪贴板粘贴」；手机上也可扫对方二维码），点「用邀请码连接」。
+   - **同一个 Wi-Fi**：「同一 Wi-Fi 的附近设备」会列出对方，**点一下就直连**；
+   - **异地/公网**：把发送方的 `CD3` 邀请码粘贴进去（或点「粘贴」；手机上也可扫对方二维码），点「用邀请码连接」。
 4. 双方界面出现同一个 **6 位安全码**，核对一致；接收方弹出「接收文件请求」确认框，点「接受并保存」。
-5. 进度条走完，双方显示成功与 SHA-256 校验结果。Android 保存到系统「下载/CryptDrop/」，Windows 保存到「下载」目录（高级设置里可改）。
+5. 进度条走完，双方显示成功与 SHA-256 校验结果。Android 保存到系统「下载/CryptDrop/」，Windows 保存到「下载」目录（「设置 → 高级设置」里可改）。
 
 > 原理：发送端同时开「局域网直连（CD2）」与「公网公共中继（CD3）」，谁先握上谁生效；公网数据面优先 STUN + UDP 打洞直连，打洞失败才走公共中继转发端到端密文。公共中继连不上时会在 12 秒后自动降级为局域网直连邀请码并标红提示。
 
@@ -131,6 +135,8 @@ python3 signaling/signaling_server.py --host 0.0.0.0 --port 8787
 
 ### 2. 高级模式（手动配对，自建服务器 / 局域网直连）
 
+入口：首页「设置 → 高级设置（手动模式）」。
+
 1. 两端填写相同的 **信令服务器地址**（例如 `wss://signal.example.com` 或 `ws://1.2.3.4:8787`；或者直接粘贴 `CD1` / `CD2` 邀请码）与相同的 **6 位房间码**。
 2. 两端选择同一种 **加密模式**：
    - **X25519 扫码配对（推荐）**：各自生成临时 ECDH 密钥，握手后界面显示 6 位安全码和二维码，双方核对一致即可确认无中间人，无需预置口令。
@@ -155,15 +161,19 @@ python3 signaling/signaling_server.py --host 0.0.0.0 --port 8787
 
 ```bash
 cd CryptDrop
-flutter test                 # 共 32 项（公网中继 E2E 默认跳过，31 项通过）
-CRYPTDROP_NET_TEST=1 flutter test   # 32 项全过，额外包含真实公网 MQTT 中继 E2E（需外网）
+flutter test                 # 共 44 项（公网中继 E2E 默认跳过，43 项通过）
+CRYPTDROP_NET_TEST=1 flutter test   # 44 项全过，额外包含真实公网 MQTT 中继 E2E（需外网）
 ```
 
 - `test/widget_test.dart`：X25519 RFC 7748 向量、包编解码与 AAD；
 - `test/hardening_test.dart`：文件名净化（目录穿越 / 保留名 / 控制字符 / 超长）、offer 校验规则、格式化工具；
 - `test/invite_test.dart`：`CD1` / `CD2` / `CD3` 邀请码生成、解析与容错（空白、引号、中文标点、省略 `ws://`、坏前缀）；
-- `test/transfer_test.dart`：真实信令服务器（三种加密模式 + 空文件 + 分片边界 64000×2+1）、**局域网直连 E2E**（UDP 广播发现 → TCP 直连 → 发送/接收，含空文件）、**公网中继 E2E**（hybrid 双通道 + `onBrokerReady` 生成 CD3 → 接收端单中继连接，默认跳过，需 `CRYPTDROP_NET_TEST=1`）、Android 发布到系统下载目录（模拟 publisher）、口令不一致时接收方明确失败并提示；
-- `test/app_smoke_test.dart`：宽屏/窄屏布局、接收弹窗（附近设备列表 + 邀请码输入与格式校验）。
+- `test/intro_test.dart`：桌面端开机动画（跳过、主题循环与持久化、`onTheme` 回调）与 `CdIntroGate` 衔接过渡；
+- `test/transport_opt_test.dart`：大窗口 SACK、UDP 应用层分片往返、多 isolate 加解密池；
+- `test/transfer_test.dart`：真实信令服务器（三种加密模式 + 空文件 + 分片边界 64000×2+1）、**局域网直连 E2E**（UDP 广播发现 → TCP 直连 → 发送/接收，含空文件与 8MB 大文件）、**公网中继 E2E**（hybrid 双通道 + `onBrokerReady` 生成 CD3 → 接收端单中继连接，默认跳过，需 `CRYPTDROP_NET_TEST=1`）、Android 发布到系统下载目录（模拟 publisher）、口令不一致时接收方明确失败并提示；
+- `test/app_smoke_test.dart`：欢迎页只有大标题与三个按钮、窄屏不溢出、面板切换、接收面板附近设备与邀请码校验、主题/语言切换并持久化、英文与主题偏好启动、设置内高级手动模式回归。
+
+> 说明：`test/app_smoke_test.dart` 中“接收面板”用例会绑定 UDP 53539 监听；`transfer_test` 每次会拉起一个 `CryptDrop-SignalingServer.exe`（PyInstaller onefile 会再起子进程），反复运行后若发现残留进程占用资源，可先 `taskkill /IM CryptDrop-SignalingServer.exe /F` 再跑。
 
 端到端测试需要能找到 `CryptDrop-SignalingServer.exe`：优先环境变量 `CRYPTDROP_SIGNALING_EXE`，其次 `../release/<版本>/CryptDrop-SignalingServer.exe`（自动取版本号最大的目录），再回退到仓库根旧位置。
 
@@ -192,8 +202,9 @@ bash scripts/build_linux.sh            # tar.gz + .deb；装了 appimagetool 时
 
 ```
 CryptDrop/lib/
-  core/protocol.dart     协议常量、包头编解码、ACK、格式化与文件名净化
+  core/protocol.dart     协议常量、包头编解码、ACK（4 字 SACK）、格式化与文件名净化
   core/session.dart      密码学：PBKDF2 / X25519 / HKDF / AES-256-GCM、SAS 与指纹
+  core/crypto_pool.dart  多 isolate 并行加解密工作池（TransferableTypedData）
   core/x25519.dart       纯 Dart X25519（RFC 7748）
   core/invite.dart       邀请码 CD1(信令服务器) / CD2(局域网直连) / CD3(公网公共中继)
   core/local_server.dart 桌面端内置静默信令守护（健康检查、自动拉起、局域网地址）
@@ -202,7 +213,11 @@ CryptDrop/lib/
   transport/mqtt_signaling.dart 公共 MQTT over WebSocket 中继（最小 MQTT 3.1.1 客户端）
   transport/hybrid_channel.dart 局域网 + 公网中继双通道竞速
   transport/stun.dart       STUN 客户端与本地候选收集
-  transport/udp_link.dart   UDP 打洞 + 可靠 ARQ 通道（加密解密、窗口、重传）
+  transport/udp_link.dart   UDP 打洞 + 可靠 ARQ 通道（大窗口、分片、4MB 缓冲、重传）
   transport/transfer.dart   一次传输的完整状态机（握手→offer→accept→数据→校验）
-  main.dart                傻瓜模式一键传界面 + 高级设置 + 接收弹窗 + 使用说明
+  ui/app_theme.dart       7 套主题、ThemeData 生成、主题存储（开机动画与主界面共用）
+  ui/app_strings.dart     中英文双语字符串与语言存储
+  ui/chrome.dart          主题化背景、玻璃卡片、动效按钮、渐变字标等通用组件
+  ui/terminal_intro.dart  桌面端终端字符画开机动画（多主题）
+  main.dart               欢迎首页 + 传输 / 接收 / 设置 / 会话面板
 ```

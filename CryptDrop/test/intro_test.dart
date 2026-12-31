@@ -15,7 +15,7 @@ void main() {
     expect(find.byType(CdTerminalIntro), findsNothing);
   });
 
-  testWidgets('CdIntroGate enabled plays intro then reveals child', (tester) async {
+  testWidgets('CdIntroGate enabled plays intro then fades into child', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: CdIntroGate(
         enabled: true,
@@ -25,16 +25,42 @@ void main() {
       ),
     ));
     expect(find.byType(CdTerminalIntro), findsOneWidget);
-    // 主界面已经在底层预加载，但被开机动画盖住
-    expect(find.text('MAIN_UI'), findsOneWidget);
+    // 开机动画期间不提前构建主界面，欢迎页的入场动画在衔接时同步播放
+    expect(find.text('MAIN_UI'), findsNothing);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
     expect(find.byType(CdTerminalIntro), findsOneWidget);
+    // 300ms 动画完成 → 进入交叉淡入淡出衔接阶段
     await tester.pump(const Duration(milliseconds: 200));
-    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byType(CdTerminalIntro), findsOneWidget);
+    expect(find.text('MAIN_UI'), findsOneWidget);
+    // 衔接结束后移除动画层
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump();
     expect(find.byType(CdTerminalIntro), findsNothing);
     expect(find.text('MAIN_UI'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('CdTerminalIntro reports theme changes through onTheme', (tester) async {
+    final seen = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: CdTerminalIntro(
+        onDone: () {},
+        totalDuration: const Duration(seconds: 10),
+        persistTheme: false,
+        initialThemeIndex: 0,
+        onTheme: (t) => seen.add(t.id),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(seen, isNotEmpty);
+    expect(seen.first, 'matrix');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(seen.last, 'amber');
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('intro supports skip with Enter', (tester) async {

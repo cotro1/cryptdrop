@@ -33,6 +33,20 @@ String _findServerExe() {
   return File(found.first).absolute.path;
 }
 
+
+/// Windows 上刚取消的传输可能还短暂占用临时文件句柄，清理时重试几次避免误报失败。
+Future<void> _cleanupTempDir(Directory dir) async {
+  for (var i = 0; i < 20; i++) {
+    if (!await dir.exists()) return;
+    try {
+      await dir.delete(recursive: true);
+      return;
+    } catch (_) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+  }
+}
+
 /// 端到端集成测试：启动真实信令服务器 exe，运行两个真实传输实例，校验落盘字节完全一致
 Future<void> _runE2E(
   CdKeyMode mode,
@@ -171,7 +185,7 @@ Future<void> _runE2E(
   } finally {
     await sender.cancel();
     await receiver.cancel();
-    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    await _cleanupTempDir(tempDir);
   }
 }
 
@@ -271,7 +285,7 @@ Future<void> _runLanDirectE2E(Uint8List data, String fileName) async {
   } finally {
     await sender.cancel();
     await receiver?.cancel();
-    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    await _cleanupTempDir(tempDir);
   }
 }
 
@@ -366,7 +380,7 @@ Future<void> _runPublicRelayE2E(Uint8List data, String fileName) async {
   } finally {
     await sender.cancel();
     await receiver?.cancel();
-    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    await _cleanupTempDir(tempDir);
   }
 }
 

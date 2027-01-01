@@ -62,7 +62,7 @@ enum CdGlyph {
 /// - hazard:   赤红警戒，粗重描边 + 半透明填充 + 四角瞄准刻度
 /// - chroma:   蒸汽波，红青色散双影 + 圆润描边
 /// - hairline: 极简白噪，单线细描，无任何装饰
-CdIconFlavor cdIconFlavorOf(CdIntroTheme t) {
+CdIconFlavor cdIconFlavorOf(CdLook t) {
   return switch (t.id) {
     'matrix' => CdIconFlavor.pixel,
     'amber' => CdIconFlavor.phosphor,
@@ -515,7 +515,7 @@ Paint _cdPaint({
 void _cdPaintFlavor(
   Canvas canvas,
   _GlyphGeom geom,
-  CdIntroTheme theme,
+  CdLook theme,
   Color color,
   double displaySize, {
   bool emblem = false,
@@ -669,7 +669,7 @@ class _CdGlyphPainter extends CustomPainter {
   });
 
   final _GlyphGeom geom;
-  final CdIntroTheme theme;
+  final CdLook theme;
   final Color color;
   final double displaySize;
   final bool emblem;
@@ -687,7 +687,7 @@ class _CdGlyphPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CdGlyphPainter old) {
-    return old.geom != geom || old.theme.id != theme.id || old.color != color || old.displaySize != displaySize || old.emblem != emblem;
+    return old.geom != geom || old.theme != theme || old.color != color || old.displaySize != displaySize || old.emblem != emblem;
   }
 }
 
@@ -704,7 +704,7 @@ class CdIcon extends StatelessWidget {
   final CdGlyph glyph;
   final double size;
   final Color? color;
-  final CdIntroTheme? theme;
+  final CdLook? theme;
 
   @override
   Widget build(BuildContext context) {
@@ -723,7 +723,7 @@ class CdIcon extends StatelessWidget {
 class CdEmblem extends StatelessWidget {
   const CdEmblem({super.key, required this.theme, this.size = 44, this.color});
 
-  final CdIntroTheme theme;
+  final CdLook theme;
   final double size;
   final Color? color;
 
@@ -743,7 +743,7 @@ class CdEmblem extends StatelessWidget {
 class CdEmblemBadge extends StatelessWidget {
   const CdEmblemBadge({super.key, required this.theme, this.size = 56, this.glow = true});
 
-  final CdIntroTheme theme;
+  final CdLook theme;
   final double size;
   final bool glow;
 

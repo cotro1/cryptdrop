@@ -23,7 +23,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final prefs = await SharedPreferences.getInstance();
-    CdThemeStore.instance.applyId(prefs.getString('introTheme'));
+    CdThemeStore.instance.restore(
+      uiStyle: prefs.getString('uiStyle'),
+      palette: prefs.getString('palette'),
+      legacy: prefs.getString('introTheme'),
+    );
     CdLangStore.instance.applyCode(prefs.getString('lang'));
   } catch (_) {}
   runApp(const CryptDropApp());
@@ -50,7 +54,11 @@ class _CryptDropAppState extends State<CryptDropApp> {
     try {
       final p = await SharedPreferences.getInstance();
       if (!mounted) return;
-      CdThemeStore.instance.applyId(p.getString('introTheme'));
+      CdThemeStore.instance.restore(
+        uiStyle: p.getString('uiStyle'),
+        palette: p.getString('palette'),
+        legacy: p.getString('introTheme'),
+      );
       CdLangStore.instance.applyCode(p.getString('lang'));
     } catch (_) {}
   }
@@ -1469,7 +1477,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       CdLinkType.none => s.t('未连接', 'Not Connected'),
     };
     final stateColor = switch (p.state) {
-      CdTransferState.success => CdIntroTheme.all.first.success,
+      CdTransferState.success => const Color(0xFF3DDC97),
       CdTransferState.failed => cs.error,
       CdTransferState.cancelled => const Color(0xFFFFB000),
       _ => cs.primary,
@@ -1658,7 +1666,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
   Widget _buildSettingsPanel(BuildContext context, ColorScheme cs) {
     final s = context.s;
-    final theme = CdThemeStore.instance.value;
+    final look = CdThemeStore.instance.value;
     final lang = CdLangStore.instance.value;
     return _panelScaffold(
       context,
@@ -1673,7 +1681,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                CdSectionTitle(s.t('主题', 'Theme'), icon: CdGlyph.palette),
+                CdSectionTitle(s.t('界面风格（背景与图标画法）', 'UI Style (backdrop & icon strokes)'), icon: CdGlyph.palette),
                 const SizedBox(height: 12),
                 LayoutBuilder(
                   builder: (BuildContext context, BoxConstraints c) {
@@ -1682,12 +1690,44 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     return Wrap(
                       spacing: 10,
                       runSpacing: 10,
-                      children: CdIntroTheme.all
-                          .map((t) => _ThemeSwatch(
-                                theme: t,
+                      children: CdUiStyle.all
+                          .map((st) => _LookCard(
+                                theme: CdLook(st, look.palette),
                                 width: itemWidth,
-                                selected: t.id == theme.id,
-                                onTap: () => CdThemeStore.instance.select(t),
+                                titleZh: st.nameZh,
+                                titleEn: st.nameEn,
+                                selected: st.id == look.style.id,
+                                onTap: () => CdThemeStore.instance.selectStyle(st),
+                              ))
+                          .toList(),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          CdGlass(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                CdSectionTitle(s.t('配色（可任意搭配）', 'Color (mix & match)'), icon: CdGlyph.palette),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints c) {
+                    final perRow = c.maxWidth >= 560 ? 4 : (c.maxWidth >= 300 ? 2 : 1);
+                    final itemWidth = ((c.maxWidth - 10 * (perRow - 1)) / perRow).clamp(96.0, 168.0);
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: CdPalette.all
+                          .map((pal) => _LookCard(
+                                theme: CdLook(look.style, pal),
+                                width: itemWidth,
+                                showDots: true,
+                                selected: pal.id == look.palette.id,
+                                onTap: () => CdThemeStore.instance.select(pal),
                               ))
                           .toList(),
                     );
@@ -2353,19 +2393,35 @@ class _ReceivePickerState extends State<_ReceivePicker> {
 // 设置页小组件：主题色板 / 单选磁贴
 // -----------------------------------------------------------------------------
 
-class _ThemeSwatch extends StatefulWidget {
-  const _ThemeSwatch({required this.theme, required this.width, required this.selected, required this.onTap});
+/// 设置页外观卡片：风格卡（外形语言预览）与配色卡（颜色圆点预览）共用。
+class _LookCard extends StatefulWidget {
+  const _LookCard({
+    required this.theme,
+    required this.width,
+    required this.selected,
+    required this.onTap,
+    this.titleZh,
+    this.titleEn,
+    this.showDots = false,
+  });
 
-  final CdIntroTheme theme;
+  final CdLook theme;
   final double width;
   final bool selected;
   final VoidCallback onTap;
 
+  /// 覆盖卡片标题（风格卡显示风格名，默认显示配色名）。
+  final String? titleZh;
+  final String? titleEn;
+
+  /// 配色卡：底部加主色/强调色圆点。
+  final bool showDots;
+
   @override
-  State<_ThemeSwatch> createState() => _ThemeSwatchState();
+  State<_LookCard> createState() => _LookCardState();
 }
 
-class _ThemeSwatchState extends State<_ThemeSwatch> {
+class _LookCardState extends State<_LookCard> {
   bool _hover = false;
 
   @override
@@ -2408,7 +2464,7 @@ class _ThemeSwatchState extends State<_ThemeSwatch> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  // 主题徽记：每个主题专属图形，按该主题的图标笔触绘制
+                  // 主题徽记：每个风格专属图形，按该风格的图标笔触绘制
                   SizedBox(
                     width: 34,
                     height: 34,
@@ -2424,7 +2480,7 @@ class _ThemeSwatchState extends State<_ThemeSwatch> {
                 ],
               ),
               const SizedBox(height: 8),
-              // 该主题下常用图标的真实画法预览（不同主题长得不一样）
+              // 该风格下常用图标的真实画法预览（不同风格长得不一样）
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 decoration: BoxDecoration(
@@ -2442,16 +2498,37 @@ class _ThemeSwatchState extends State<_ThemeSwatch> {
                   ],
                 ),
               ),
+              if (widget.showDots) ...<Widget>[
+                const SizedBox(height: 8),
+                Row(
+                  children: <Widget>[
+                    _dot(t.primary, t),
+                    const SizedBox(width: 5),
+                    _dot(t.accent, t),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Container(
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: t.bg,
+                          borderRadius: BorderRadius.circular(3),
+                          border: Border.all(color: t.dim.withValues(alpha: 0.8)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 9),
               Text(
-                t.nameZh,
+                widget.titleZh ?? t.nameZh,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color.lerp(Colors.white, t.primary, 0.1)),
               ),
               const SizedBox(height: 2),
               Text(
-                t.nameEn,
+                widget.titleEn ?? t.nameEn,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: cdMonoStyle(fontSize: 9.5, letterSpacing: 1.1, color: t.primary.withValues(alpha: 0.8), weight: FontWeight.w700),
@@ -2459,6 +2536,19 @@ class _ThemeSwatchState extends State<_ThemeSwatch> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _dot(Color c, CdLook t) {
+    return Container(
+      width: 13,
+      height: 13,
+      decoration: BoxDecoration(
+        color: c,
+        shape: BoxShape.circle,
+        border: Border.all(color: t.bg.withValues(alpha: 0.85), width: 1.4),
+        boxShadow: <BoxShadow>[BoxShadow(color: c.withValues(alpha: 0.45), blurRadius: 5)],
       ),
     );
   }

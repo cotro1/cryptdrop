@@ -42,7 +42,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('CdTerminalIntro reports theme changes through onTheme', (tester) async {
+  testWidgets('CdTerminalIntro reports palette changes through onTheme', (tester) async {
     final seen = <String>[];
     await tester.pumpWidget(MaterialApp(
       home: CdTerminalIntro(
@@ -99,15 +99,15 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
     await tester.pump(const Duration(milliseconds: 50));
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('introTheme'), 'amber');
-    // 数字键直选：4 对应 ICE
+    expect(prefs.getString('palette'), 'amber');
+    // 数字键直选：4 对应寒冰蓝 ICE
     await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
     await tester.pump(const Duration(milliseconds: 50));
-    expect(prefs.getString('introTheme'), 'ice');
-    // 左方向键回退：3 对应 CYBER NEON
+    expect(prefs.getString('palette'), 'ice');
+    // 左方向键回退：3 对应霓虹青 NEON
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump(const Duration(milliseconds: 50));
-    expect(prefs.getString('introTheme'), 'cyber');
+    expect(prefs.getString('palette'), 'cyber');
     expect(done, isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
   });

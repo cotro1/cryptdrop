@@ -16,7 +16,7 @@ Future<void> _pumpApp(
     if (lang != null) 'lang': lang,
     if (theme != null) 'introTheme': theme,
   });
-  CdThemeStore.instance.syncFromIntro(CdIntroTheme.all.first);
+  CdThemeStore.instance.restore(legacy: 'matrix');
   CdLangStore.instance.applyCode('zh');
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -118,28 +118,47 @@ void main() {
     await _settleSwitch(tester);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('主题'), findsOneWidget);
+    expect(find.text('界面风格（背景与图标画法）'), findsOneWidget);
+    expect(find.text('配色（可任意搭配）'), findsOneWidget);
     expect(find.text('语言'), findsOneWidget);
-    expect(find.text('骇客帝国'), findsOneWidget);
+    expect(find.text('终端矩阵'), findsOneWidget);
+    expect(find.text('骇客绿'), findsOneWidget);
 
-    // 切换主题：CYBER NEON
-    await tester.tap(find.text('赛博霓虹'));
+    // 切换配色：霓虹青（仅颜色维度，风格不变）
+    await tester.ensureVisible(find.text('霓虹青'));
+    await tester.pump();
+    await tester.tap(find.text('霓虹青'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(CdThemeStore.instance.value.id, 'cyber');
+    expect(CdThemeStore.instance.value.palette.id, 'cyber');
+    expect(CdThemeStore.instance.value.style.id, 'matrix');
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('introTheme'), 'cyber');
+    expect(prefs.getString('palette'), 'cyber');
     final ctx = tester.element(find.text('设置'));
-    expect(Theme.of(ctx).colorScheme.primary, CdIntroTheme.byId('cyber').primary);
+    expect(Theme.of(ctx).colorScheme.primary, CdPalette.byId('cyber').primary);
+
+    // 切换界面风格：荧光屏（仅外形维度，配色不变）
+    await tester.ensureVisible(find.text('荧光屏'));
+    await tester.pump();
+    await tester.tap(find.text('荧光屏'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(CdThemeStore.instance.value.style.id, 'amber');
+    expect(CdThemeStore.instance.value.palette.id, 'cyber');
+    expect(prefs.getString('uiStyle'), 'amber');
+    expect(CdThemeStore.instance.value, CdLook(CdUiStyle.byId('amber'), CdPalette.byId('cyber')));
 
     // 切换英文：整页即时变英文并持久化
+    await tester.ensureVisible(find.text('English'));
+    await tester.pump();
     await tester.tap(find.text('English'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(CdLangStore.instance.value, CdLang.en);
     expect(prefs.getString('lang'), 'en');
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Theme'), findsOneWidget);
+    expect(find.text('UI Style (backdrop & icon strokes)'), findsOneWidget);
+    expect(find.text('Color (mix & match)'), findsOneWidget);
     expect(find.text('Language'), findsOneWidget);
 
     // 高级设置展开后仍可用（英文界面）
@@ -161,14 +180,15 @@ void main() {
     expect(find.text('传输文件'), findsNothing);
   });
 
-  testWidgets('主题偏好启动时生效到程序界面', (WidgetTester tester) async {
+  testWidgets('旧版主题偏好启动时迁移到风格+配色并生效', (WidgetTester tester) async {
     await _pumpApp(tester, theme: 'crimson');
     await tester.pump(const Duration(milliseconds: 100));
     await _settleEntrance(tester);
 
     expect(tester.takeException(), isNull);
-    expect(CdThemeStore.instance.value.id, 'crimson');
+    expect(CdThemeStore.instance.value.style.id, 'crimson');
+    expect(CdThemeStore.instance.value.palette.id, 'crimson');
     final ctx = tester.element(find.text('传输文件'));
-    expect(Theme.of(ctx).colorScheme.primary, CdIntroTheme.byId('crimson').primary);
+    expect(Theme.of(ctx).colorScheme.primary, CdPalette.byId('crimson').primary);
   });
 }

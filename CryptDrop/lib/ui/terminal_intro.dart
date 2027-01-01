@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_theme.dart';
 
-export 'app_theme.dart' show CdIntroTheme;
+export 'app_theme.dart' show CdLook;
 
 /// 是否默认在桌面端展示开机终端动画（Android/iOS 不展示；测试环境与显式关闭时跳过）。
 bool defaultShowDesktopIntro() {
@@ -254,7 +254,7 @@ class CdTerminalIntro extends StatefulWidget {
   final int? initialThemeIndex;
 
   /// 当前主题变化时回调（供主界面/全局主题存储同步，保证动画与程序主题一致）。
-  final ValueChanged<CdIntroTheme>? onTheme;
+  final ValueChanged<CdPalette>? onTheme;
 
   @override
   State<CdTerminalIntro> createState() => _CdTerminalIntroState();
@@ -273,13 +273,13 @@ class _CdTerminalIntroState extends State<CdTerminalIntro> with TickerProviderSt
   int? _assetsTheme;
   String? _assetsKey;
 
-  CdIntroTheme get _theme => CdIntroTheme.all[_themeIndex];
+  CdPalette get _theme => CdPalette.all[_themeIndex];
 
   @override
   void initState() {
     super.initState();
     final rnd = math.Random();
-    _themeIndex = widget.initialThemeIndex?.clamp(0, CdIntroTheme.all.length - 1) ?? rnd.nextInt(CdIntroTheme.all.length);
+    _themeIndex = widget.initialThemeIndex?.clamp(0, CdPalette.all.length - 1) ?? rnd.nextInt(CdPalette.all.length);
     _main = AnimationController(vsync: this, duration: widget.totalDuration)
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed) _finish();
@@ -292,15 +292,15 @@ class _CdTerminalIntroState extends State<CdTerminalIntro> with TickerProviderSt
 
     if (widget.persistTheme) {
       SharedPreferences.getInstance().then((prefs) {
-        final saved = prefs.getString('introTheme');
+        final saved = prefs.getString('palette');
         if (!mounted || saved == null || _done) return;
-        final idx = CdIntroTheme.all.indexWhere((t) => t.id == saved);
+        final idx = CdPalette.all.indexWhere((t) => t.id == saved);
         if (idx >= 0 && idx != _themeIndex) {
           setState(() {
             _themeIndex = idx;
             _assets = null;
           });
-          widget.onTheme?.call(CdIntroTheme.all[idx]);
+          widget.onTheme?.call(CdPalette.all[idx]);
         }
       }).catchError((_) {});
     }
@@ -337,7 +337,7 @@ class _CdTerminalIntroState extends State<CdTerminalIntro> with TickerProviderSt
 
   void _applyTheme(int index) {
     if (_done) return;
-    final len = CdIntroTheme.all.length;
+    final len = CdPalette.all.length;
     var next = index % len;
     if (next < 0) next += len;
     if (next == _themeIndex) {
@@ -349,21 +349,21 @@ class _CdTerminalIntroState extends State<CdTerminalIntro> with TickerProviderSt
       _themeIndex = next;
       _assets = null;
     });
-    widget.onTheme?.call(CdIntroTheme.all[next]);
+    widget.onTheme?.call(CdPalette.all[next]);
     _pulse.forward(from: 0);
     if (widget.persistTheme) {
       SharedPreferences.getInstance().then((prefs) {
-        prefs.setString('introTheme', CdIntroTheme.all[next].id);
+        prefs.setString('palette', CdPalette.all[next].id);
       }).catchError((_) {});
     }
   }
 
   void _randomTheme() {
-    if (CdIntroTheme.all.length <= 1) return;
+    if (CdPalette.all.length <= 1) return;
     var next = _themeIndex;
     final rnd = math.Random();
     while (next == _themeIndex) {
-      next = rnd.nextInt(CdIntroTheme.all.length);
+      next = rnd.nextInt(CdPalette.all.length);
     }
     _applyTheme(next);
   }
@@ -414,12 +414,12 @@ class _CdTerminalIntroState extends State<CdTerminalIntro> with TickerProviderSt
       LogicalKeyboardKey.numpad7,
     ];
     final d = digitKeys.indexOf(key);
-    if (d >= 0 && d < CdIntroTheme.all.length) {
+    if (d >= 0 && d < CdPalette.all.length) {
       _applyTheme(d);
       return KeyEventResult.handled;
     }
     final n = numpadKeys.indexOf(key);
-    if (n >= 0 && n < CdIntroTheme.all.length) {
+    if (n >= 0 && n < CdPalette.all.length) {
       _applyTheme(n);
       return KeyEventResult.handled;
     }
@@ -625,7 +625,7 @@ class _IntroAssets {
     return tp;
   }
 
-  static _IntroAssets build({required CdIntroTheme theme, required Size size, required double u}) {
+  static _IntroAssets build({required CdPalette theme, required Size size, required double u}) {
     // Banner：字号随窗口缩放，固定基线设计 1280x720；光晕收敛一点保证字缘锐利
     final fontSize = 29.0 * u;
     final lineH = fontSize * 1.03;
@@ -718,7 +718,7 @@ class _IntroAssets {
     );
     final current = theme;
     final themeLabel = _layout(
-      'THEME ${(CdIntroTheme.all.indexOf(current) + 1).toString().padLeft(2, '0')}/${CdIntroTheme.all.length} · ${current.nameEn} · ${current.nameZh}',
+      'THEME ${(CdPalette.all.indexOf(current) + 1).toString().padLeft(2, '0')}/${CdPalette.all.length} · ${current.nameEn} · ${current.nameZh}',
       monoStyle(
         fontSize: 12.5 * u,
         color: current.primary.withValues(alpha: 0.92),
@@ -855,7 +855,7 @@ class _IntroAssets {
 // ---------------------------------------------------------------------------
 
 class _IntroPainter extends CustomPainter {
-  final CdIntroTheme theme;
+  final CdPalette theme;
   final int themeIndex;
   final int tMs;
   final int totalMs;

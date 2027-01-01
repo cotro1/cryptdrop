@@ -2,10 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 当前发行版本号（动画、设置页、关于信息统一引用这里）。
-const String kCdVersion = '1.1.5';
+const String kCdVersion = '1.1.7';
 
-/// 全局主题定义：开机动画与主界面共用同一套配色。
-class CdIntroTheme {
+// ---------------------------------------------------------------------------
+// 配色：纯颜色维度，与界面风格完全解耦，可任意搭配。
+// ---------------------------------------------------------------------------
+
+/// 配色板：只管颜色，不含任何外形语言。
+class CdPalette {
   final String id;
   final String nameEn;
   final String nameZh;
@@ -14,7 +18,7 @@ class CdIntroTheme {
   final Color accent;
   final Color dim;
 
-  const CdIntroTheme({
+  const CdPalette({
     required this.id,
     required this.nameEn,
     required this.nameZh,
@@ -24,79 +28,188 @@ class CdIntroTheme {
     required this.dim,
   });
 
-  static const List<CdIntroTheme> all = <CdIntroTheme>[
-    CdIntroTheme(
+  static const List<CdPalette> all = <CdPalette>[
+    CdPalette(
       id: 'matrix',
       nameEn: 'MATRIX',
-      nameZh: '骇客帝国',
+      nameZh: '骇客绿',
       bg: Color(0xFF000603),
       primary: Color(0xFF00FF66),
       accent: Color(0xFFC8FFD8),
       dim: Color(0xFF0C7A37),
     ),
-    CdIntroTheme(
+    CdPalette(
       id: 'amber',
-      nameEn: 'AMBER CRT',
-      nameZh: '复古琥珀',
+      nameEn: 'AMBER',
+      nameZh: '琥珀橙',
       bg: Color(0xFF0A0600),
       primary: Color(0xFFFFB000),
       accent: Color(0xFFFFE2A8),
       dim: Color(0xFF6B4500),
     ),
-    CdIntroTheme(
+    CdPalette(
       id: 'cyber',
-      nameEn: 'CYBER NEON',
-      nameZh: '赛博霓虹',
+      nameEn: 'NEON',
+      nameZh: '霓虹青',
       bg: Color(0xFF06010F),
       primary: Color(0xFF00F0FF),
       accent: Color(0xFFFF2BD6),
       dim: Color(0xFF4B2C8A),
     ),
-    CdIntroTheme(
+    CdPalette(
       id: 'ice',
-      nameEn: 'GLACIER ICE',
-      nameZh: '极地寒冰',
+      nameEn: 'ICE',
+      nameZh: '寒冰蓝',
       bg: Color(0xFF01060D),
       primary: Color(0xFF8BE0FF),
       accent: Color(0xFFF2FBFF),
       dim: Color(0xFF1D567A),
     ),
-    CdIntroTheme(
+    CdPalette(
       id: 'crimson',
-      nameEn: 'CRIMSON ALERT',
-      nameZh: '赤红警戒',
+      nameEn: 'CRIMSON',
+      nameZh: '警戒红',
       bg: Color(0xFF0C0000),
       primary: Color(0xFFFF3B4A),
       accent: Color(0xFFFFD0D4),
       dim: Color(0xFF6E141E),
     ),
-    CdIntroTheme(
+    CdPalette(
       id: 'vapor',
-      nameEn: 'VAPORWAVE',
-      nameZh: '蒸汽波',
+      nameEn: 'VAPOR',
+      nameZh: '蒸汽粉',
       bg: Color(0xFF12041A),
       primary: Color(0xFFFF71CE),
       accent: Color(0xFF01CDFE),
       dim: Color(0xFF6A3A8A),
     ),
-    CdIntroTheme(
+    CdPalette(
       id: 'mono',
-      nameEn: 'MONOCHROME',
-      nameZh: '极简白噪',
+      nameEn: 'MOON',
+      nameZh: '月灰白',
       bg: Color(0xFF070707),
       primary: Color(0xFFF2F2F2),
       accent: Color(0xFFFFFFFF),
       dim: Color(0xFF5C5C5C),
     ),
+    CdPalette(
+      id: 'abyss',
+      nameEn: 'ABYSS',
+      nameZh: '深海蓝',
+      bg: Color(0xFF00101F),
+      primary: Color(0xFF3FA9FF),
+      accent: Color(0xFFBFE3FF),
+      dim: Color(0xFF0B3B63),
+    ),
+    CdPalette(
+      id: 'sunset',
+      nameEn: 'SUNSET',
+      nameZh: '落日橙',
+      bg: Color(0xFF0D0306),
+      primary: Color(0xFFFF7A45),
+      accent: Color(0xFFFFC86B),
+      dim: Color(0xFF7A2E1A),
+    ),
+    CdPalette(
+      id: 'royal',
+      nameEn: 'ROYAL',
+      nameZh: '紫金',
+      bg: Color(0xFF070418),
+      primary: Color(0xFFB18CFF),
+      accent: Color(0xFFFFD98A),
+      dim: Color(0xFF3A2C7A),
+    ),
+    CdPalette(
+      id: 'acid',
+      nameEn: 'ACID',
+      nameZh: '酸性绿',
+      bg: Color(0xFF050A03),
+      primary: Color(0xFFC6FF4D),
+      accent: Color(0xFFEAFF9E),
+      dim: Color(0xFF4D5A12),
+    ),
   ];
 
-  static CdIntroTheme byId(String? id) {
+  static CdPalette byId(String? id) {
     if (id == null) return all.first;
-    for (final t in all) {
-      if (t.id == id) return t;
+    for (final p in all) {
+      if (p.id == id) return p;
     }
     return all.first;
   }
+}
+
+// ---------------------------------------------------------------------------
+// 界面风格：外形语言维度（背景绘制 / 圆角体系 / 图标笔触 / 徽记），只管形状不管颜色。
+// ---------------------------------------------------------------------------
+
+class CdUiStyle {
+  final String id;
+  final String nameEn;
+  final String nameZh;
+
+  /// 卡片 / 控件圆角语言。
+  final double cardRadius;
+  final double controlRadius;
+
+  /// 是否使用硬朗方框语言（徽记外框/角标装饰）。
+  final bool sharpFrame;
+
+  const CdUiStyle({
+    required this.id,
+    required this.nameEn,
+    required this.nameZh,
+    required this.cardRadius,
+    required this.controlRadius,
+    required this.sharpFrame,
+  });
+
+  static const List<CdUiStyle> all = <CdUiStyle>[
+    CdUiStyle(id: 'matrix', nameEn: 'TERMINAL', nameZh: '终端矩阵', cardRadius: 4, controlRadius: 3, sharpFrame: true),
+    CdUiStyle(id: 'amber', nameEn: 'CRT', nameZh: '荧光屏', cardRadius: 18, controlRadius: 15, sharpFrame: false),
+    CdUiStyle(id: 'cyber', nameEn: 'NEON', nameZh: '霓虹边框', cardRadius: 5, controlRadius: 3, sharpFrame: true),
+    CdUiStyle(id: 'ice', nameEn: 'FROST', nameZh: '冰晶面板', cardRadius: 12, controlRadius: 11, sharpFrame: false),
+    CdUiStyle(id: 'crimson', nameEn: 'ALERT', nameZh: '警戒面板', cardRadius: 6, controlRadius: 5, sharpFrame: true),
+    CdUiStyle(id: 'vapor', nameEn: 'GRID', nameZh: '落日网格', cardRadius: 24, controlRadius: 20, sharpFrame: false),
+    CdUiStyle(id: 'mono', nameEn: 'SKETCH', nameZh: '极简线稿', cardRadius: 2, controlRadius: 2, sharpFrame: true),
+  ];
+
+  static CdUiStyle byId(String? id) {
+    if (id == null) return all.first;
+    for (final s in all) {
+      if (s.id == id) return s;
+    }
+    return all.first;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 组合外观：界面风格 × 配色。外形分支读 [id]（= 风格 id），颜色读配色。
+// ---------------------------------------------------------------------------
+
+class CdLook {
+  final CdUiStyle style;
+  final CdPalette palette;
+
+  const CdLook(this.style, this.palette);
+
+  static final CdLook fallback = CdLook(CdUiStyle.all.first, CdPalette.all.first);
+
+  /// 外形分支（背景绘制 / 图标画法 / 装饰）全部按风格 id 走。
+  String get id => style.id;
+
+  /// 展示名跟配色走（开机动画 HUD、欢迎页等）。
+  String get nameEn => palette.nameEn;
+  String get nameZh => palette.nameZh;
+
+  Color get bg => palette.bg;
+  Color get primary => palette.primary;
+  Color get accent => palette.accent;
+  Color get dim => palette.dim;
+
+  double get cardRadius => style.cardRadius;
+  double get controlRadius => style.controlRadius;
+  bool get sharpFrame => style.sharpFrame;
 
   /// 主色较亮时前景用深色文字，避免发白看不清。
   Color get onPrimary => primary.computeLuminance() > 0.42 ? const Color(0xFF050706) : Colors.white;
@@ -110,60 +223,43 @@ class CdIntroTheme {
 
   Color get onSurface => Color.lerp(const Color(0xFFF3F7F5), primary, 0.06)!;
 
-  /// 成功的语义色固定为翠绿，避免红色主题下“成功”也变红。
+  /// 成功的语义色固定为翠绿，避免红色配色下“成功”也变红。
   Color get success => const Color(0xFF3DDC97);
 
-  /// 主题化外形：不同主题的卡片/控件使用不同的圆角语言，而不只是换色。
-  /// 矩阵/赛博/赤红/极简偏硬朗方形，琥珀/蒸汽波偏圆润，寒冰居中。
-  double get cardRadius => switch (id) {
-        'matrix' => 4,
-        'amber' => 18,
-        'cyber' => 5,
-        'ice' => 12,
-        'crimson' => 6,
-        'vapor' => 24,
-        'mono' => 2,
-        _ => 14,
-      };
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || (other is CdLook && other.style.id == style.id && other.palette.id == palette.id);
 
-  double get controlRadius => switch (id) {
-        'matrix' => 3,
-        'amber' => 15,
-        'cyber' => 3,
-        'ice' => 11,
-        'crimson' => 5,
-        'vapor' => 20,
-        'mono' => 2,
-        _ => 12,
-      };
+  @override
+  int get hashCode => Object.hash(style.id, palette.id);
 }
 
-/// 是否使用硬朗方框语言（徽记外框/角标装饰）。
-bool cdSharpFrame(CdIntroTheme t) => t.id == 'matrix' || t.id == 'cyber' || t.id == 'crimson' || t.id == 'mono';
+/// 兼容旧调用：是否硬朗方框语言。
+bool cdSharpFrame(CdLook t) => t.sharpFrame;
 
-/// 把当前 [CdIntroTheme] 挂到 ThemeData 上，供图标/面板组件随手取用。
+/// 把当前 [CdLook] 挂到 ThemeData 上，供图标/面板组件随手取用。
 class CdThemeExt extends ThemeExtension<CdThemeExt> {
   const CdThemeExt(this.theme);
 
-  final CdIntroTheme theme;
+  final CdLook theme;
 
   @override
-  CdThemeExt copyWith({CdIntroTheme? theme}) => CdThemeExt(theme ?? this.theme);
+  CdThemeExt copyWith({CdLook? theme}) => CdThemeExt(theme ?? this.theme);
 
   @override
   CdThemeExt lerp(ThemeExtension<CdThemeExt>? other, double t) => other is CdThemeExt ? other : this;
 }
 
-/// 取当前应用主题（优先 ThemeExtension，其次全局单例）。
-CdIntroTheme cdThemeOf(BuildContext context) {
+/// 取当前应用外观（优先 ThemeExtension，其次全局单例）。
+CdLook cdThemeOf(BuildContext context) {
   return Theme.of(context).extension<CdThemeExt>()?.theme ?? CdThemeStore.instance.value;
 }
 
 /// 全局字体回退：西文用 Segoe UI，中文回退到各平台黑体。
 const List<String> cdFontFallback = <String>['Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', 'sans-serif'];
 
-/// 依据主题生成整个应用的 ThemeData（统一深色、玻璃拟态 + 霓虹强调色）。
-ThemeData cdBuildTheme(CdIntroTheme t) {
+/// 依据外观生成整个应用的 ThemeData（统一深色、玻璃拟态 + 霓虹强调色）。
+ThemeData cdBuildTheme(CdLook t) {
   final scheme = ColorScheme.fromSeed(seedColor: t.primary, brightness: Brightness.dark).copyWith(
     primary: t.primary,
     onPrimary: t.onPrimary,
@@ -259,30 +355,64 @@ ThemeData cdBuildTheme(CdIntroTheme t) {
   );
 }
 
-/// 全局主题状态：开机动画、设置页、MaterialApp 都读写同一个存储（SharedPreferences: introTheme）。
-class CdThemeStore extends ValueNotifier<CdIntroTheme> {
-  CdThemeStore._() : super(CdIntroTheme.all.first);
+/// 全局外观状态：开机动画、设置页、MaterialApp 都读写同一个存储。
+/// 持久化键：`uiStyle`（界面风格）+ `palette`（配色）；旧键 `introTheme` 启动时迁移。
+class CdThemeStore extends ValueNotifier<CdLook> {
+  CdThemeStore._() : super(CdLook.fallback);
 
   static final CdThemeStore instance = CdThemeStore._();
 
-  /// 从持久化恢复（null / 未知 id 保持不变）。
-  void applyId(String? id) {
-    if (id == null || id.isEmpty) return;
-    final t = CdIntroTheme.all.where((e) => e.id == id);
-    if (t.isEmpty) return;
-    if (value.id != t.first.id) value = t.first;
+  CdUiStyle get style => value.style;
+  CdPalette get palette => value.palette;
+
+  /// 启动恢复：优先新键；两个新键都缺时从旧键 `introTheme` 迁移（风格与配色同值）。
+  void restore({String? uiStyle, String? palette, String? legacy}) {
+    if (uiStyle != null && uiStyle.isNotEmpty) {
+      final s = CdUiStyle.byId(uiStyle);
+      if (value.style.id != s.id) value = CdLook(s, value.palette);
+    }
+    if (palette != null && palette.isNotEmpty) {
+      final p = CdPalette.byId(palette);
+      if (value.palette.id != p.id) value = CdLook(value.style, p);
+    }
+    if ((uiStyle == null || uiStyle.isEmpty) && (palette == null || palette.isEmpty) && legacy != null && legacy.isNotEmpty) {
+      value = CdLook(CdUiStyle.byId(legacy), CdPalette.byId(legacy));
+    }
   }
 
-  /// 开机动画随机/载入主题时静默同步给主界面（不写盘，保持下次开机随机惊喜）。
-  void syncFromIntro(CdIntroTheme t) {
-    if (t.id == value.id) return;
-    value = t;
+  /// 兼容旧调用：按旧键值一次性迁移风格与配色。
+  void applyId(String? id) => restore(legacy: id);
+
+  void _setStyle(CdUiStyle s) {
+    if (value.style.id == s.id) return;
+    value = CdLook(s, value.palette);
   }
 
-  /// 用户在界面里主动选择主题：立即生效并持久化。
-  void select(CdIntroTheme t) {
-    if (t.id == value.id) return;
-    value = t;
-    SharedPreferences.getInstance().then((p) => p.setString('introTheme', t.id)).catchError((Object _) => false);
+  void _setPalette(CdPalette p) {
+    if (value.palette.id == p.id) return;
+    value = CdLook(value.style, p);
+  }
+
+  /// 开机动画随机/载入配色时静默同步给主界面（不写盘，保持下次开机随机惊喜）。
+  void syncFromIntro(CdPalette p) => _setPalette(p);
+
+  /// 用户在界面里主动选择：立即生效并持久化。
+  void select(CdPalette p) {
+    _setPalette(p);
+    _persist();
+  }
+
+  void selectStyle(CdUiStyle s) {
+    _setStyle(s);
+    _persist();
+  }
+
+  void _persist() {
+    final styleId = value.style.id;
+    final paletteId = value.palette.id;
+    SharedPreferences.getInstance().then((p) {
+      p.setString('uiStyle', styleId);
+      p.setString('palette', paletteId);
+    }).catchError((Object _) {});
   }
 }

@@ -45,7 +45,7 @@ TextStyle cdMonoStyle({
 class CdBackdrop extends StatelessWidget {
   const CdBackdrop({super.key, required this.theme, this.child});
 
-  final CdIntroTheme theme;
+  final CdLook theme;
   final Widget? child;
 
   @override
@@ -62,7 +62,7 @@ class CdBackdrop extends StatelessWidget {
 class _CdBackdropPainter extends CustomPainter {
   _CdBackdropPainter(this.t);
 
-  final CdIntroTheme t;
+  final CdLook t;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -631,7 +631,7 @@ class CdGlass extends StatelessWidget {
 class _CdGlassDecorPainter extends CustomPainter {
   _CdGlassDecorPainter({required this.theme, required this.radius, required this.highlight});
 
-  final CdIntroTheme theme;
+  final CdLook theme;
   final double radius;
   final bool highlight;
 
@@ -1068,7 +1068,7 @@ class _CdActionButtonState extends State<CdActionButton> {
 class _CdControlDecorPainter extends CustomPainter {
   _CdControlDecorPainter({required this.theme, required this.radius, required this.fg, required this.primary});
 
-  final CdIntroTheme theme;
+  final CdLook theme;
   final double radius;
   final Color fg;
   final bool primary;

@@ -1,19 +1,19 @@
 # CryptDrop · 端到端加密 P2P 文件传输
 
-一套 Flutter 代码覆盖 **Android / iOS / Windows / Linux**，端到端加密传输文件。**1.1.6 带来全自绘主题化图标系统与整页外形语言重做**，1.1.5 的欢迎界面、7 套主题贯通全程序、中英文双语与传输提速全部保留。**1.1.3 起支持傻瓜式一键传**：同一 Wi-Fi 直接发现直连，异地/公网用 `CD3` 邀请码经公共中继 + UDP 打洞零配置互传，**不需要自建服务器**；也保留自建信令服务器模式，打洞失败自动降级为 **只传密文** 的中继通道。服务端与中继永远无法获得密钥或文件明文。
+一套 Flutter 代码覆盖 **Android / iOS / Windows / Linux**，端到端加密传输文件。**1.1.7 把主题拆成「界面风格 × 配色」两个独立维度，7×11=77 种组合自由搭配**；1.1.6 的全自绘图标系统、整页外形语言与 1.1.5 的欢迎界面、中英文全部保留。**1.1.3 起支持傻瓜式一键传**：同一 Wi-Fi 直接发现直连，异地/公网用 `CD3` 邀请码经公共中继 + UDP 打洞零配置互传，**不需要自建服务器**；也保留自建信令服务器模式，打洞失败自动降级为 **只传密文** 的中继通道。服务端与中继永远无法获得密钥或文件明文。
 
-当前版本 **1.1.6**（`pubspec.yaml`: `1.1.6+8`）。
+当前版本 **1.1.7**（`pubspec.yaml`: `1.1.7+9`）。
 
 ## 程序与安装包（统一存放）
 
-> **所有程序主体（各平台安装包、可执行文件、信令服务器）统一放在 [`release/`](release/) 下**，源码与脚本只在仓库目录，不再散落在根目录。当前最新版 **1.1.6** 的 Windows 与 Android 包在 [`release/CryptDrop-1.1.6/`](release/CryptDrop-1.1.6/)；Linux / iOS 的 1.1.3 安装包与新版本共用的服务端工具保留在 [`release/CryptDrop-1.1.3/`](release/CryptDrop-1.1.3/)（与新版本共用同一套源码与构建脚本）。
+> **所有程序主体（各平台安装包、可执行文件、信令服务器）统一放在 [`release/`](release/) 下**，源码与脚本只在仓库目录，不再散落在根目录。当前最新版 **1.1.7** 的 Windows 与 Android 包在 [`release/CryptDrop-1.1.7/`](release/CryptDrop-1.1.7/)；Linux / iOS 的 1.1.3 安装包与新版本共用的服务端工具保留在 [`release/CryptDrop-1.1.3/`](release/CryptDrop-1.1.3/)（与新版本共用同一套源码与构建脚本）。
 
-`release/CryptDrop-1.1.6/` 内容（另附 `README.md` 与 `SHA256SUMS.txt`）：
+`release/CryptDrop-1.1.7/` 内容（另附 `README.md` 与 `SHA256SUMS.txt`）：
 
 | 文件 | 平台 | 说明 |
 | --- | --- | --- |
 | `CryptDrop-Windows-x64.7z` | Windows x64 | **Windows 客户端（唯一发布包）**：7z 便携版（约 18 MB），用 7-Zip / WinRAR / Bandizip 解压后运行 `CryptDrop-Windows-x64\cryptdrop.exe`；须与 `flutter_windows.dll`、`data\`、`CryptDrop-SignalingDaemon.exe` 同目录 |
-| `CryptDrop-Android-universal.apk` | Android | **推荐**：通用包（约 22 MB），含 arm64-v8a / armeabi-v7a / x86_64，真机与模拟器都能装；`versionName=1.1.6` / `versionCode=8` |
+| `CryptDrop-Android-universal.apk` | Android | **推荐**：通用包（约 22 MB），含 arm64-v8a / armeabi-v7a / x86_64，真机与模拟器都能装；`versionName=1.1.7` / `versionCode=9` |
 | `CryptDrop-Android-arm64-v8a.apk` / `-armeabi-v7a.apk` / `-x86_64.apk` | Android | 分架构包（约 8 MB），按机型选装 |
 
 `release/CryptDrop-1.1.3/` 保留旧版全平台安装包与信令工具：`CryptDrop-Android-universal.apk`（推荐通用包）及 `arm64-v8a / armeabi-v7a / x86_64` 分架构 APK、`CryptDrop-iOS-1.1.3-unsigned.ipa`（免签名，需用 Sideloadly / AltStore / 爱思助手 以 Apple ID 重签）、`cryptdrop_1.1.3_amd64.deb` / `CryptDrop-Linux-x64.AppImage` / `CryptDrop-Linux-x64.tar.gz`、`CryptDrop-Server-GUI.exe`、`CryptDrop-SignalingServer.exe`、`CryptDrop-SignalingDaemon.exe`。
@@ -27,19 +27,31 @@
 | `scripts/` | 四端一键构建/打包脚本（Windows / Android / iOS / Linux）与图标生成脚本 |
 | `docs/PROTOCOL.md` | 完整加密与传输协议规范 |
 | `.github/workflows/build-installers.yml` | GitHub Actions：云端 Linux / iOS / Windows 构建，工件上传到 CI Artifacts（源仓库 `cotro1/cryptdrop`） |
-| `release/CryptDrop-1.1.6/` | 最新版（Windows + Android）程序主体 |
+| `release/CryptDrop-1.1.7/` | 最新版（Windows + Android）程序主体 |
 | `release/CryptDrop-1.1.3/` | 1.1.3 全平台安装包与信令服务端工具 |
 
-> **各端状态（1.1.6）**
+> **各端状态（1.1.7）**
 >
 > | 平台 | 状态 | 产物 / 验证 |
 > | --- | --- | --- |
-> | Windows x64 | ✅ 1.1.6 已出包 | `CryptDrop-Windows-x64.7z`（GitHub Actions `windows-2022` 构建，Flutter 3.27.4 + PyInstaller 打包 `CryptDrop-SignalingDaemon.exe`；含主题化图标系统、新版开机动画、欢迎界面与中英文）；解压即用，原 `Setup.exe` 与 `.zip` 不再发布 |
-> | Android | ✅ 1.1.6 已出包 | `CryptDrop-Android-universal.apk` + 3 个分架构 APK（本机 `scripts\build_android.bat` 构建，`versionName=1.1.6` / `versionCode=8`，release 密钥 `CN=CryptDrop` 验签通过；含主题化图标系统、新版开机动画、欢迎界面与中英文） |
-> | Linux x64 | ⏳ 1.1.6 未出包（1.1.3 包仍可用） | CI 已构建 1.1.6 工件（Actions → `linux-installers`），可按需下载；`.deb` / `.AppImage` / `.tar.gz` 在 `release/CryptDrop-1.1.3/` |
-> | iOS | ⏳ 1.1.6 未出包（1.1.3 IPA 仍可用） | CI 已构建 1.1.6 免签名 IPA 工件（Actions → `ios-unsigned-ipa`）；1.1.3 IPA 在 `release/CryptDrop-1.1.3/` |
+> | Windows x64 | ✅ 1.1.7 已出包 | `CryptDrop-Windows-x64.7z`（GitHub Actions `windows-2022` 构建，Flutter 3.27.4 + PyInstaller 打包 `CryptDrop-SignalingDaemon.exe`；含界面风格×配色自由组合、全自绘图标、新版开机动画与中英文）；解压即用，原 `Setup.exe` 与 `.zip` 不再发布 |
+> | Android | ✅ 1.1.7 已出包 | `CryptDrop-Android-universal.apk` + 3 个分架构 APK（本机 `scripts\build_android.bat` 构建，`versionName=1.1.7` / `versionCode=9`，release 密钥 `CN=CryptDrop` 验签通过；含界面风格×配色自由组合、全自绘图标、新版开机动画与中英文） |
+> | Linux x64 | ⏳ 1.1.7 未出包（1.1.3 包仍可用） | CI 已构建 1.1.7 工件（Actions → `linux-installers`），可按需下载；`.deb` / `.AppImage` / `.tar.gz` 在 `release/CryptDrop-1.1.3/` |
+> | iOS | ⏳ 1.1.7 未出包（1.1.3 IPA 仍可用） | CI 已构建 1.1.7 免签名 IPA 工件（Actions → `ios-unsigned-ipa`）；1.1.3 IPA 在 `release/CryptDrop-1.1.3/` |
 >
 > 说明：本机是 Windows，iOS 与 Linux 原生安装包由 GitHub Actions 的 macOS / Ubuntu runner 云端构建。
+
+### 1.1.7 新功能（界面风格 × 配色自由组合）
+
+- **主题拆分为两个独立维度**：
+  - **界面风格（UI Style × 7）**：终端矩阵 TERMINAL / 荧光屏 CRT / 霓虹边框 NEON / 冰晶面板 FROST / 警戒面板 ALERT / 落日网格 GRID / 极简线稿 SKETCH —— 独立背景绘制、圆角体系（2~24）、卡片前景装饰、按钮形状、图标笔触与主题徽记；
+  - **配色（Color × 11）**：骇客绿 MATRIX / 琥珀橙 AMBER / 霓虹青 NEON / 寒冰蓝 ICE / 警戒红 CRIMSON / 蒸汽粉 VAPOR / 月灰白 MOON / 深海蓝 ABYSS / 落日橙 SUNSET / 紫金 ROYAL / 酸性绿 ACID；
+  - **77 种组合**在设置页分两组卡片自由点选，即时生效并分开持久化（`uiStyle` / `palette`）。
+- **开机动画换色不换形**：动画里按 T / 方向键 / 数字键循环切换的是配色；界面风格始终来自程序设置。
+- **旧偏好自动迁移**：1.1.5 / 1.1.6 的 `introTheme` 单键偏好启动时迁移为同名的风格 + 配色组合。
+- 设置页主题卡片重做：风格卡显示各自徽记与图标画法预览，配色卡显示主色/强调色/底色圆点。
+- **测试**：`flutter analyze` 0 告警；`flutter test --concurrency=1` 45 项通过 + 1 项公网 MQTT E2E 默认跳过。
+- 版本号 `1.1.7+9`（Android versionCode=9）。
 
 ### 1.1.6 新功能（全自绘图标系统 + 整页主题外形语言）
 

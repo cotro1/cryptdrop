@@ -111,4 +111,52 @@ void main() {
     expect(done, isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('intro paints through full timeline at desktop size without errors', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    var done = false;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: CdTerminalIntro(
+          onDone: () => done = true,
+          totalDuration: const Duration(milliseconds: 600),
+          persistTheme: false,
+          initialThemeIndex: 0,
+        ),
+      ),
+    ));
+    await tester.pump();
+    for (final step in <int>[80, 120, 100, 150, 120, 120]) {
+      await tester.pump(Duration(milliseconds: step));
+      expect(tester.takeException(), isNull);
+    }
+    expect(done, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('intro adapts to narrow size with side HUD hidden', (tester) async {
+    tester.view.physicalSize = const Size(820, 620);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    var done = false;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: CdTerminalIntro(
+          onDone: () => done = true,
+          totalDuration: const Duration(milliseconds: 500),
+          persistTheme: false,
+          initialThemeIndex: 5,
+        ),
+      ),
+    ));
+    await tester.pump();
+    for (final step in <int>[100, 150, 150, 150]) {
+      await tester.pump(Duration(milliseconds: step));
+      expect(tester.takeException(), isNull);
+    }
+    expect(done, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

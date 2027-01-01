@@ -112,6 +112,51 @@ class CdIntroTheme {
 
   /// 成功的语义色固定为翠绿，避免红色主题下“成功”也变红。
   Color get success => const Color(0xFF3DDC97);
+
+  /// 主题化外形：不同主题的卡片/控件使用不同的圆角语言，而不只是换色。
+  /// 矩阵/赛博/赤红/极简偏硬朗方形，琥珀/蒸汽波偏圆润，寒冰居中。
+  double get cardRadius => switch (id) {
+        'matrix' => 4,
+        'amber' => 18,
+        'cyber' => 5,
+        'ice' => 12,
+        'crimson' => 6,
+        'vapor' => 24,
+        'mono' => 2,
+        _ => 14,
+      };
+
+  double get controlRadius => switch (id) {
+        'matrix' => 3,
+        'amber' => 15,
+        'cyber' => 3,
+        'ice' => 11,
+        'crimson' => 5,
+        'vapor' => 20,
+        'mono' => 2,
+        _ => 12,
+      };
+}
+
+/// 是否使用硬朗方框语言（徽记外框/角标装饰）。
+bool cdSharpFrame(CdIntroTheme t) => t.id == 'matrix' || t.id == 'cyber' || t.id == 'crimson' || t.id == 'mono';
+
+/// 把当前 [CdIntroTheme] 挂到 ThemeData 上，供图标/面板组件随手取用。
+class CdThemeExt extends ThemeExtension<CdThemeExt> {
+  const CdThemeExt(this.theme);
+
+  final CdIntroTheme theme;
+
+  @override
+  CdThemeExt copyWith({CdIntroTheme? theme}) => CdThemeExt(theme ?? this.theme);
+
+  @override
+  CdThemeExt lerp(ThemeExtension<CdThemeExt>? other, double t) => other is CdThemeExt ? other : this;
+}
+
+/// 取当前应用主题（优先 ThemeExtension，其次全局单例）。
+CdIntroTheme cdThemeOf(BuildContext context) {
+  return Theme.of(context).extension<CdThemeExt>()?.theme ?? CdThemeStore.instance.value;
 }
 
 /// 全局字体回退：西文用 Segoe UI，中文回退到各平台黑体。
@@ -150,6 +195,7 @@ ThemeData cdBuildTheme(CdIntroTheme t) {
     scaffoldBackgroundColor: t.bg,
     splashFactory: InkSparkle.splashFactory,
     visualDensity: VisualDensity.standard,
+    extensions: <ThemeExtension<dynamic>>[CdThemeExt(t)],
   );
 
   return base.copyWith(

@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -147,7 +148,7 @@ class _CdIntroGateState extends State<CdIntroGate> with SingleTickerProviderStat
     super.initState();
     _showIntro = widget.enabled ?? defaultShowDesktopIntro();
     _revealed = !_showIntro;
-    _leave = AnimationController(vsync: this, duration: const Duration(milliseconds: 820));
+    _leave = AnimationController(vsync: this, duration: const Duration(milliseconds: 780));
   }
 
   @override
@@ -192,7 +193,7 @@ class _CdIntroGateState extends State<CdIntroGate> with SingleTickerProviderStat
                 final t = Curves.easeOutCubic.transform(_leave.value.clamp(0.0, 1.0));
                 return Opacity(
                   opacity: t,
-                  child: Transform.scale(scale: 0.96 + 0.04 * t, child: child),
+                  child: Transform.scale(scale: 0.965 + 0.035 * t, child: child),
                 );
               },
             ),
@@ -203,18 +204,27 @@ class _CdIntroGateState extends State<CdIntroGate> with SingleTickerProviderStat
             child: AnimatedBuilder(
               animation: _leave,
               builder: (context, _) {
-                final t = _revealed ? Curves.easeInCubic.transform(_leave.value.clamp(0.0, 1.0)) : 0.0;
-                return Opacity(
-                  opacity: 1 - t,
-                  child: Transform.scale(
-                    scale: 1 + 0.06 * t,
-                    child: CdTerminalIntro(
-                      totalDuration: widget.totalDuration,
-                      persistTheme: widget.persistTheme,
-                      onTheme: CdThemeStore.instance.syncFromIntro,
-                      onDone: _beginReveal,
-                    ),
+                final raw = _leave.value.clamp(0.0, 1.0);
+                // 前 60% 时间完成淡出 + 失焦 + 轻推，后段留给欢迎页独立展示，避免"双重曝光"拖尾
+                final t = _revealed ? const Interval(0.0, 0.60, curve: Curves.easeOutCubic).transform(raw) : 0.0;
+                Widget intro = Transform.scale(
+                  scale: 1 + 0.055 * t,
+                  child: CdTerminalIntro(
+                    totalDuration: widget.totalDuration,
+                    persistTheme: widget.persistTheme,
+                    onTheme: CdThemeStore.instance.syncFromIntro,
+                    onDone: _beginReveal,
                   ),
+                );
+                if (t > 0.001) {
+                  intro = ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 7 * t, sigmaY: 7 * t, tileMode: TileMode.decal),
+                    child: intro,
+                  );
+                }
+                return IgnorePointer(
+                  ignoring: t >= 1,
+                  child: Opacity(opacity: 1 - t, child: intro),
                 );
               },
             ),
@@ -493,12 +503,14 @@ class _BannerArt {
 }
 
 class _RainColumn {
-  final TextPainter painter;
+  final TextPainter body;
+  final TextPainter head;
   final double x;
   final double speed;
   final double phase;
   final double height;
-  const _RainColumn(this.painter, this.x, this.speed, this.phase, this.height);
+  final double headHeight;
+  const _RainColumn(this.body, this.head, this.x, this.speed, this.phase, this.height, this.headHeight);
 }
 
 class _RainLayer {
@@ -506,10 +518,82 @@ class _RainLayer {
   const _RainLayer(this.columns);
 }
 
+const List<String> _hudMeterLabels = <String>['ENTROPY', 'KEY EXCH', 'CIPHER', 'PACKETS', 'UPLINK', 'INTEGRITY'];
+const List<double> _hudMeterBase = <double>[0.94, 0.88, 0.97, 0.76, 0.70, 0.99];
+
+class _HudInfoRow {
+  final String key;
+  final String value;
+  final bool accent;
+  const _HudInfoRow(this.key, this.value, {this.accent = false});
+}
+
+const List<_HudInfoRow> _hudInfoRows = <_HudInfoRow>[
+  _HudInfoRow('KEX', 'X25519'),
+  _HudInfoRow('CIPHER', 'AES-256-GCM'),
+  _HudInfoRow('WINDOW', '64 PKT · SACK'),
+  _HudInfoRow('TRANSPORT', 'UDP / TCP'),
+  _HudInfoRow('WORKERS', 'AUTO POOL'),
+  _HudInfoRow('PEER', '2 · P2P'),
+  _HudInfoRow('STATE', 'SECURE', accent: true),
+];
+
 class _IntroAssets {
   final _BannerArt banner;
   final _RainLayer? rain;
-  const _IntroAssets(this.banner, this.rain);
+  final TextPainter frameLeft;
+  final TextPainter frameRight;
+  final TextPainter hint;
+  final TextPainter themeLabel;
+  final TextPainter tagline;
+  final TextPainter bootPrefix;
+  final TextStyle bootBodyStyle;
+  final List<String> bootLines;
+  final List<TextPainter> bootBody;
+  final TextPainter barOpen;
+  final TextPainter barClose;
+  final TextPainter barCell;
+  final TextPainter hudHeaderLeft;
+  final TextPainter hudHeaderRight;
+  final List<TextPainter> hudLabels;
+  final List<TextPainter> hudKeys;
+  final List<TextPainter> hudValues;
+  final TextPainter hudStateValue;
+  final TextPainter hudHexLabel;
+  final List<TextPainter> hudFillBars;
+  final List<TextPainter> hudEmptyBars;
+  final TextPainter hudCellAccent;
+  final double hudCellW;
+  final double hudBarCellW;
+
+  const _IntroAssets({
+    required this.banner,
+    required this.rain,
+    required this.frameLeft,
+    required this.frameRight,
+    required this.hint,
+    required this.themeLabel,
+    required this.tagline,
+    required this.bootPrefix,
+    required this.bootBodyStyle,
+    required this.bootLines,
+    required this.bootBody,
+    required this.barOpen,
+    required this.barClose,
+    required this.barCell,
+    required this.hudHeaderLeft,
+    required this.hudHeaderRight,
+    required this.hudLabels,
+    required this.hudKeys,
+    required this.hudValues,
+    required this.hudStateValue,
+    required this.hudHexLabel,
+    required this.hudFillBars,
+    required this.hudEmptyBars,
+    required this.hudCellAccent,
+    required this.hudCellW,
+    required this.hudBarCellW,
+  });
 
   static TextStyle monoStyle({
     required double fontSize,
@@ -542,7 +626,7 @@ class _IntroAssets {
   }
 
   static _IntroAssets build({required CdIntroTheme theme, required Size size, required double u}) {
-    // Banner：字号随窗口缩放，固定基线设计 1280x720
+    // Banner：字号随窗口缩放，固定基线设计 1280x720；光晕收敛一点保证字缘锐利
     final fontSize = 29.0 * u;
     final lineH = fontSize * 1.03;
     final rows = <_BannerRowArt>[];
@@ -558,13 +642,13 @@ class _IntroAssets {
         weight: FontWeight.w700,
         height: 1.0,
         shadows: <Shadow>[
-          Shadow(color: shadowColor.withValues(alpha: 0.55), blurRadius: fontSize * 0.45),
-          Shadow(color: shadowColor.withValues(alpha: 0.22), blurRadius: fontSize * 1.1),
+          Shadow(color: shadowColor.withValues(alpha: 0.40), blurRadius: fontSize * 0.26),
+          Shadow(color: shadowColor.withValues(alpha: 0.14), blurRadius: fontSize * 0.78),
         ],
       );
       final dimStyle = monoStyle(
         fontSize: fontSize,
-        color: theme.primary.withValues(alpha: 0.14),
+        color: theme.primary.withValues(alpha: 0.10),
         height: 1.0,
       );
       final bright = _layout(text, brightStyle);
@@ -573,7 +657,7 @@ class _IntroAssets {
     }
     final banner = _BannerArt(fontSize, lineH, rows);
 
-    // 背景代码雨：预排好整列字符串，绘制时只做垂直滚动，避免每帧 layout
+    // 背景代码雨：预排好整列字符串（暗色主体 + 亮色头部），绘制时只做垂直滚动
     _RainLayer? rain;
     try {
       final cols = ((size.width / (13.0 * u * 8.2)).ceil()).clamp(8, 46);
@@ -591,24 +675,178 @@ class _IntroAssets {
           }
           if (l != lines - 1) sb.write('\n');
         }
-        final alpha = 0.10 + rnd.nextDouble() * 0.12;
+        final text = sb.toString();
+        final alpha = 0.16 + rnd.nextDouble() * 0.14;
         final style = monoStyle(
           fontSize: fontSizeRain,
           color: theme.primary.withValues(alpha: alpha),
           height: 1.12,
         );
-        final tp = _layout(sb.toString(), style);
+        final headAlpha = 0.50 + rnd.nextDouble() * 0.32;
+        final headStyle = monoStyle(
+          fontSize: fontSizeRain,
+          color: Color.lerp(theme.primary, theme.accent, 0.65)!.withValues(alpha: headAlpha),
+          weight: FontWeight.w700,
+          height: 1.12,
+          shadows: <Shadow>[Shadow(color: theme.primary.withValues(alpha: 0.55), blurRadius: 6 * u)],
+        );
+        final tp = _layout(text, style);
+        final head = _layout(text, headStyle);
         final colH = math.max(tp.height, lineH * lines);
         final x = ((c + 0.35) / cols) * width;
         final speed = 22 + rnd.nextDouble() * 48;
         final phase = rnd.nextDouble() * colH;
-        columns.add(_RainColumn(tp, x, speed, phase, colH));
+        columns.add(_RainColumn(tp, head, x, speed, phase, colH, lineH * 3.4));
       }
       rain = _RainLayer(columns);
     } catch (_) {
       rain = null;
     }
-    return _IntroAssets(banner, rain);
+
+    // 静态文案预排版
+    final frameLeft = _layout(
+      'CRYPTDROP // SECURE TERMINAL',
+      monoStyle(fontSize: 12.5 * u, color: theme.primary.withValues(alpha: 0.82), weight: FontWeight.w600, letterSpacing: 1.0 * u),
+    );
+    final frameRight = _layout(
+      'v$kCdVersion · DESKTOP · E2EE',
+      monoStyle(fontSize: 12.5 * u, color: theme.dim.withValues(alpha: 0.95), letterSpacing: 0.8 * u),
+    );
+    final hint = _layout(
+      '[T / ← →] 主题   [1-7] 直选   [R] 随机   [ENTER] 跳过',
+      monoStyle(fontSize: 12.0 * u, color: theme.primary.withValues(alpha: 0.62)),
+    );
+    final current = theme;
+    final themeLabel = _layout(
+      'THEME ${(CdIntroTheme.all.indexOf(current) + 1).toString().padLeft(2, '0')}/${CdIntroTheme.all.length} · ${current.nameEn} · ${current.nameZh}',
+      monoStyle(
+        fontSize: 12.5 * u,
+        color: current.primary.withValues(alpha: 0.92),
+        weight: FontWeight.w700,
+        letterSpacing: 0.8 * u,
+        shadows: <Shadow>[Shadow(color: current.primary.withValues(alpha: 0.45), blurRadius: 6 * u)],
+      ),
+    );
+    final tagline = _layout(
+      '端到端加密  ·  点对点极速传输   //   E2E ENCRYPTED P2P FILE TRANSFER',
+      monoStyle(
+        fontSize: 15.5 * u,
+        color: theme.primary.withValues(alpha: 0.92),
+        weight: FontWeight.w500,
+        letterSpacing: 1.2 * u,
+        shadows: <Shadow>[Shadow(color: theme.primary.withValues(alpha: 0.28), blurRadius: 8 * u)],
+      ),
+    );
+
+    final bootLines = <String>[
+      '[  OK  ] X25519 密钥交换 · AES-256-GCM 引擎就绪',
+      '[  OK  ] 视觉主题 · ${theme.nameEn} · ${theme.nameZh} 已同步',
+      '[  OK  ] 多线程加解密工作池 · 并行加速已加载',
+      '[  OK  ] 64 包大窗口滑动 ARQ · 防超时重传守护',
+      '[  OK  ] 局域网直连 / 公网中继 · 双通道在线',
+      '[  OK  ] 端到端会话隔离 · 安全码校验通过',
+    ];
+    final bootPrefix = _layout(
+      '[  OK  ]',
+      monoStyle(
+        fontSize: 14.0 * u,
+        color: theme.accent,
+        weight: FontWeight.w700,
+        shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.45), blurRadius: 6 * u)],
+      ),
+    );
+    final bootBodyStyle = monoStyle(fontSize: 14.0 * u, color: theme.primary.withValues(alpha: 0.84));
+    final bootBody = <TextPainter>[
+      for (final line in bootLines) _layout(line.substring(8), bootBodyStyle),
+    ];
+
+    final barBaseStyle = monoStyle(fontSize: 16.5 * u, color: theme.primary.withValues(alpha: 0.72), weight: FontWeight.w600);
+    final barOpen = _layout('[', barBaseStyle);
+    final barClose = _layout(']', barBaseStyle);
+    final barFillStyle = monoStyle(
+      fontSize: 16.5 * u,
+      color: theme.accent,
+      weight: FontWeight.w700,
+      shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.55), blurRadius: 7 * u)],
+    );
+    final barCell = _layout('█', barFillStyle);
+
+    // 两侧 HUD 预排版
+    final hudHeaderLeft = _layout(
+      'SYS // DIAGNOSTICS',
+      monoStyle(fontSize: 11.5 * u, color: theme.primary.withValues(alpha: 0.80), weight: FontWeight.w700, letterSpacing: 1.3 * u),
+    );
+    final hudHeaderRight = _layout(
+      'SESSION // INFO',
+      monoStyle(fontSize: 11.5 * u, color: theme.primary.withValues(alpha: 0.80), weight: FontWeight.w700, letterSpacing: 1.3 * u),
+    );
+    final hudLabelStyle = monoStyle(fontSize: 10.5 * u, color: theme.primary.withValues(alpha: 0.62), letterSpacing: 0.6 * u);
+    final hudLabels = <TextPainter>[
+      for (final label in _hudMeterLabels) _layout(label, hudLabelStyle),
+    ];
+    final hudKeyStyle = monoStyle(fontSize: 11.0 * u, color: theme.primary.withValues(alpha: 0.52), letterSpacing: 0.8 * u);
+    final hudValueStyle = monoStyle(fontSize: 11.5 * u, color: theme.primary.withValues(alpha: 0.92), weight: FontWeight.w600, letterSpacing: 0.4 * u);
+    final hudKeys = <TextPainter>[
+      for (final row in _hudInfoRows) _layout(row.key, hudKeyStyle),
+    ];
+    final hudValues = <TextPainter>[
+      for (final row in _hudInfoRows) _layout(row.value, row.accent ? hudValueStyle.copyWith(color: theme.accent, shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.6), blurRadius: 6 * u)]) : hudValueStyle),
+    ];
+    final hudStateValue = _layout(
+      'SECURE',
+      monoStyle(
+        fontSize: 11.5 * u,
+        color: theme.accent,
+        weight: FontWeight.w800,
+        letterSpacing: 1.0 * u,
+        shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.65), blurRadius: 6 * u)],
+      ),
+    );
+    final hudHexLabel = _layout(
+      'ENTROPY POOL',
+      monoStyle(fontSize: 10.5 * u, color: theme.primary.withValues(alpha: 0.62), letterSpacing: 0.8 * u),
+    );
+    final hudCellStyle = monoStyle(fontSize: 11.0 * u, color: theme.primary.withValues(alpha: 0.86), weight: FontWeight.w700, height: 1.0);
+    final hudEmptyStyle = monoStyle(fontSize: 11.0 * u, color: theme.primary.withValues(alpha: 0.22), height: 1.0);
+    const hudCells = 12;
+    final hudFillBars = <TextPainter>[
+      for (var n = 0; n <= hudCells; n++) _layout('█' * n, hudCellStyle),
+    ];
+    final hudEmptyBars = <TextPainter>[
+      for (var n = 0; n <= hudCells; n++) _layout('░' * n, hudEmptyStyle),
+    ];
+    final hudCellAccent = _layout('█', monoStyle(fontSize: 11.0 * u, color: theme.accent, weight: FontWeight.w700, height: 1.0, shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.7), blurRadius: 5 * u)]));
+    final hudCellW = hudCellAccent.width;
+    final hudBarCellW = hudCellW;
+
+    return _IntroAssets(
+      banner: banner,
+      rain: rain,
+      frameLeft: frameLeft,
+      frameRight: frameRight,
+      hint: hint,
+      themeLabel: themeLabel,
+      tagline: tagline,
+      bootPrefix: bootPrefix,
+      bootBodyStyle: bootBodyStyle,
+      bootLines: bootLines,
+      bootBody: bootBody,
+      barOpen: barOpen,
+      barClose: barClose,
+      barCell: barCell,
+      hudHeaderLeft: hudHeaderLeft,
+      hudHeaderRight: hudHeaderRight,
+      hudLabels: hudLabels,
+      hudKeys: hudKeys,
+      hudValues: hudValues,
+      hudStateValue: hudStateValue,
+      hudHexLabel: hudHexLabel,
+      hudFillBars: hudFillBars,
+      hudEmptyBars: hudEmptyBars,
+      hudCellAccent: hudCellAccent,
+      hudCellW: hudCellW,
+      hudBarCellW: hudBarCellW,
+    );
   }
 }
 
@@ -637,14 +875,6 @@ class _IntroPainter extends CustomPainter {
     required this.assets,
   });
 
-  static const List<String> _bootLines = <String>[
-    '[  OK  ] X25519 密钥交换 · AES-256-GCM 引擎就绪',
-    '[  OK  ] 多线程加解密工作池 · 并行加速已加载',
-    '[  OK  ] 64 包大窗口滑动 ARQ · 防超时重传守护',
-    '[  OK  ] 局域网直连 / 公网中继 · 双通道在线',
-    '[  OK  ] 端到端会话隔离 · 安全码校验通过',
-  ];
-
   double get _t => tMs.toDouble();
 
   @override
@@ -666,43 +896,77 @@ class _IntroPainter extends CustomPainter {
     double X(double x) => ox + x * u;
     double Y(double y) => oy + y * u;
 
+    final tNorm = (_t / totalMs).clamp(0.0, 1.0);
+
     // CRT 开机：从中间一条亮线展开
-    final power = (_t / (totalMs * 0.105)).clamp(0.0, 1.0);
+    final power = (tNorm / 0.105).clamp(0.0, 1.0);
     final powerEased = Curves.easeOutCubic.transform(power);
     final scaleY = 0.015 + 0.985 * powerEased;
+
+    // 镜头：全程缓慢推近，收尾再推一把（直接交给衔接淡出）
+    final push = Curves.easeOutCubic.transform(tNorm) * 0.012;
+    final fin = ((tNorm - 0.93) / 0.07).clamp(0.0, 1.0);
+    final finishBoost = Curves.easeInCubic.transform(fin);
+    final worldScale = 1.0 + push + 0.022 * finishBoost;
+
+    final showHud = w >= 1040;
 
     canvas.save();
     canvas.translate(0, h / 2);
     canvas.scale(1, scaleY);
     canvas.translate(0, -h / 2);
+    canvas.translate(w / 2, h * 0.5);
+    canvas.scale(worldScale);
+    canvas.translate(-w / 2, -h * 0.5);
 
     _paintRain(canvas, size);
+    _paintSpotlight(canvas, size);
     _paintCenterGlow(canvas, size);
-    _paintFrame(canvas, w, h, X, Y);
-    _paintBanner(canvas, X, Y);
-    _paintTagline(canvas, X, Y);
-    _paintDivider(canvas, X, Y);
-    _paintBootLog(canvas, X, Y);
-    _paintProgress(canvas, X, Y);
-    _paintStatus(canvas, X, Y);
+    if (showHud) {
+      _paintHudLeft(canvas, X, Y, tNorm);
+      _paintHudRight(canvas, X, Y, tNorm);
+    }
+    _paintFrame(canvas, bounds, X, Y);
+    _paintBanner(canvas, bounds, X, Y, tNorm);
+    _paintTagline(canvas, X, Y, tNorm);
+    _paintDivider(canvas, X, Y, tNorm);
+    _paintBootLog(canvas, X, Y, tNorm);
+    _paintProgress(canvas, X, Y, tNorm);
+    _paintStatus(canvas, bounds, X, Y, tNorm);
     _paintBottomBar(canvas, X, Y);
 
     canvas.restore();
 
     _paintCrtOverlays(canvas, size, power);
 
+    if (finishBoost > 0.01) {
+      canvas.drawRect(bounds, Paint()..color = theme.accent.withValues(alpha: 0.075 * finishBoost));
+    }
+
     if (themeFlash > 0.01) {
       canvas.drawRect(bounds, Paint()..color = theme.primary.withValues(alpha: 0.10 * themeFlash));
-      // 主题切换瞬间的横向切片抖动
+      // 切换瞬间的横向撕裂条 + 垂直回扫线
       final rnd = math.Random((themeFlash * 1000).round());
-      for (var i = 0; i < 3; i++) {
+      for (var i = 0; i < 4; i++) {
         final y = rnd.nextDouble() * h;
-        final hh = (2 + rnd.nextDouble() * 10) * u;
+        final hh = (1.5 + rnd.nextDouble() * 9) * u;
         canvas.drawRect(
           Rect.fromLTWH(0, y, w, hh),
-          Paint()..color = theme.accent.withValues(alpha: 0.08 * themeFlash),
+          Paint()..color = theme.accent.withValues(alpha: 0.10 * themeFlash),
         );
       }
+      final sweepY = (1 - themeFlash) * h;
+      canvas.drawRect(
+        Rect.fromLTWH(0, sweepY - 2 * u, w, 4 * u),
+        Paint()
+          ..shader = LinearGradient(
+            colors: <Color>[
+              theme.accent.withValues(alpha: 0.0),
+              theme.accent.withValues(alpha: 0.55 * themeFlash),
+              theme.accent.withValues(alpha: 0.0),
+            ],
+          ).createShader(Rect.fromLTWH(0, sweepY - 2 * u, w, 4 * u)),
+      );
     }
 
     if (useLayer) canvas.restore();
@@ -744,11 +1008,19 @@ class _IntroPainter extends CustomPainter {
     tp.dispose();
   }
 
+  /// 把已排版的文字以纯色剪影叠画（用于故障色散 / 高光 / 闪光），不重新排版。
+  void _paintTinted(Canvas canvas, TextPainter tp, Offset offset, Color color, Rect bounds) {
+    canvas.saveLayer(bounds, Paint()..colorFilter = ColorFilter.mode(color, BlendMode.srcIn));
+    tp.paint(canvas, offset);
+    canvas.restore();
+  }
+
   double _glitchAmount() {
     // 在关键节点短暂触发横向撕裂
     final marks = <double>[0.14, 0.36, 0.62, 0.80];
+    final t = _t / totalMs;
     for (final m in marks) {
-      final d = (_t / totalMs - m).abs();
+      final d = (t - m).abs();
       if (d < 0.018) return 1 - d / 0.018;
     }
     return 0;
@@ -765,10 +1037,33 @@ class _IntroPainter extends CustomPainter {
     for (final col in rain.columns) {
       final scroll = (t * col.speed + col.phase) % col.height;
       final y = scroll - col.height;
-      col.painter.paint(canvas, Offset(col.x, y));
-      col.painter.paint(canvas, Offset(col.x, y + col.height));
+      col.body.paint(canvas, Offset(col.x, y));
+      col.body.paint(canvas, Offset(col.x, y + col.height));
+      // 列头亮段：裁出块尾一小段用亮色重绘，形成下坠的“亮头”
+      final headTop = y + col.height - col.headHeight;
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(col.x - 4 * u, headTop, col.head.width + 8 * u, col.headHeight));
+      col.head.paint(canvas, Offset(col.x, y));
+      col.head.paint(canvas, Offset(col.x, y + col.height));
+      canvas.restore();
     }
     canvas.restore();
+  }
+
+  void _paintSpotlight(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height * 0.40);
+    final radius = math.max(size.width, size.height) * 0.56;
+    final paint = Paint()
+      ..blendMode = BlendMode.plus
+      ..shader = RadialGradient(
+        colors: <Color>[
+          theme.primary.withValues(alpha: 0.10),
+          theme.primary.withValues(alpha: 0.035),
+          theme.primary.withValues(alpha: 0.0),
+        ],
+        stops: const <double>[0.0, 0.42, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: radius));
+    canvas.drawRect(Offset.zero & size, paint);
   }
 
   void _paintCenterGlow(Canvas canvas, Size size) {
@@ -777,24 +1072,121 @@ class _IntroPainter extends CustomPainter {
       ..shader = RadialGradient(
         colors: <Color>[
           theme.bg.withValues(alpha: 0.0),
-          theme.bg.withValues(alpha: 0.55),
-          theme.bg.withValues(alpha: 0.85),
+          theme.bg.withValues(alpha: 0.48),
+          theme.bg.withValues(alpha: 0.82),
         ],
         stops: const <double>[0.0, 0.62, 1.0],
       ).createShader(rect);
     canvas.drawRect(Offset.zero & size, paint);
   }
 
+  // ---- side HUD panels ----
+
+  void _paintHudLeft(Canvas canvas, double Function(double) X, double Function(double) Y, double tNorm) {
+    final reveal = Curves.easeOutCubic.transform(((tNorm - 0.08) / 0.20).clamp(0.0, 1.0));
+    if (reveal <= 0) return;
+    const x0 = 48.0;
+    const panelW = 220.0;
+    final t = _t / 1000.0;
+    const panelTop = 144.0;
+    // 按行离散揭示（标题 / 6 条仪表 / 熵池标题 / 3 行十六进制），避免裁切线切过字形
+    const rowBottoms = <double>[18, 44, 67, 90, 113, 136, 159, 187, 207, 223, 239];
+    final shown = (reveal * rowBottoms.length).ceil().clamp(0, rowBottoms.length);
+    if (shown <= 0) return;
+    final clipH = rowBottoms[shown - 1] * u;
+    final done = shown >= rowBottoms.length;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(X(x0 - 10), Y(panelTop), (panelW + 20) * u, clipH));
+    assets.hudHeaderLeft.paint(canvas, Offset(X(x0), Y(panelTop)));
+    canvas.drawRect(
+      Rect.fromLTWH(X(x0), Y(panelTop + 18), panelW * u, 1.0 * u),
+      Paint()..color = theme.primary.withValues(alpha: 0.35),
+    );
+    final cells = assets.hudFillBars.length - 1;
+    final cellW = assets.hudBarCellW;
+    final barX = X(x0 + panelW) - cells * cellW;
+    for (var i = 0; i < _hudMeterLabels.length; i++) {
+      final y = Y(panelTop + 30 + i * 23.0);
+      assets.hudLabels[i].paint(canvas, Offset(X(x0), y));
+      final wobble = 0.5 + 0.5 * math.sin(t * (1.1 + i * 0.37) + i * 1.91);
+      final pulse = 0.5 + 0.5 * math.sin(t * 3.3 + i * 2.3 + (t * 17).floor() * 0.13);
+      final level = ((_hudMeterBase[i] * 0.74 + wobble * 0.17 + pulse * 0.09) * (0.32 + 0.68 * tNorm)).clamp(0.0, 1.0);
+      final filled = (level * cells).round().clamp(0, cells);
+      final barY = y + 1.5 * u;
+      if (filled > 0) {
+        assets.hudFillBars[filled].paint(canvas, Offset(barX, barY));
+        assets.hudCellAccent.paint(canvas, Offset(barX + (filled - 1) * cellW, barY));
+      }
+      if (filled < cells) {
+        assets.hudEmptyBars[cells - filled].paint(canvas, Offset(barX + filled * cellW, barY));
+      }
+    }
+    // 熵池十六进制噪声
+    assets.hudHexLabel.paint(canvas, Offset(X(x0), Y(panelTop + 176)));
+    final bucket = (_t / 130).floor();
+    final hexStyle = _style(fontSize: 10.5 * u, color: theme.primary.withValues(alpha: 0.42), letterSpacing: 0.4 * u);
+    for (var row = 0; row < 3; row++) {
+      final sb = StringBuffer();
+      for (var c = 0; c < 8; c++) {
+        final hsh = ((bucket * 131 + row * 977 + c * 31 + themeIndex * 53) * 2654435761) & 0xFFFF;
+        sb.write(hsh.toRadixString(16).padLeft(4, '0').toUpperCase());
+        if (c != 7) sb.write(' ');
+      }
+      _draw(canvas, sb.toString(), X(x0), Y(panelTop + 193 + row * 16.0), hexStyle);
+    }
+    canvas.restore();
+    // 揭示前沿的扫描亮线
+    if (!done) {
+      final lineY = Y(panelTop) + clipH;
+      canvas.drawRect(Rect.fromLTWH(X(x0 - 10), lineY - 1 * u, (panelW + 20) * u, 1.6 * u), Paint()..color = theme.accent.withValues(alpha: 0.75));
+    }
+  }
+
+  void _paintHudRight(Canvas canvas, double Function(double) X, double Function(double) Y, double tNorm) {
+    final reveal = Curves.easeOutCubic.transform(((tNorm - 0.15) / 0.24).clamp(0.0, 1.0));
+    if (reveal <= 0) return;
+    const panelW = 220.0;
+    const x0 = 1280.0 - 48.0 - panelW;
+    const panelTop = 144.0;
+    // 标题 + 7 条会话信息按行弹出，扫描线落在行间
+    const rowBottoms = <double>[18, 44, 68, 92, 116, 140, 164, 188];
+    final shown = (reveal * rowBottoms.length).ceil().clamp(0, rowBottoms.length);
+    if (shown <= 0) return;
+    final clipH = rowBottoms[shown - 1] * u;
+    final done = shown >= rowBottoms.length;
+    final t = _t / 1000.0;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(X(x0 - 10), Y(panelTop), (panelW + 20) * u, clipH));
+    assets.hudHeaderRight.paint(canvas, Offset(X(x0), Y(panelTop)));
+    canvas.drawRect(
+      Rect.fromLTWH(X(x0), Y(panelTop + 18), panelW * u, 1.0 * u),
+      Paint()..color = theme.primary.withValues(alpha: 0.35),
+    );
+    for (var i = 0; i < _hudInfoRows.length; i++) {
+      final row = _hudInfoRows[i];
+      final y = Y(panelTop + 30 + i * 24.0);
+      assets.hudKeys[i].paint(canvas, Offset(X(x0), y));
+      final valueX = X(x0 + 94);
+      if (row.accent) {
+        final blink = (t * 2.4).floor() % 2 == 0;
+        canvas.drawCircle(Offset(valueX - 10 * u, y + 7.5 * u), 3.0 * u, Paint()..color = theme.accent.withValues(alpha: blink ? 0.95 : 0.25));
+        assets.hudStateValue.paint(canvas, Offset(valueX, y));
+      } else {
+        assets.hudValues[i].paint(canvas, Offset(valueX, y));
+      }
+    }
+    canvas.restore();
+    if (!done) {
+      final lineY = Y(panelTop) + clipH;
+      canvas.drawRect(Rect.fromLTWH(X(x0 - 10), lineY - 1 * u, (panelW + 20) * u, 1.6 * u), Paint()..color = theme.accent.withValues(alpha: 0.75));
+    }
+  }
+
   // ---- top & bottom chrome ----
 
-  void _paintFrame(Canvas canvas, double w, double h, double Function(double) X, double Function(double) Y) {
-    final topStyle = _style(fontSize: 12.5 * u, color: theme.primary.withValues(alpha: 0.82), weight: FontWeight.w600, letterSpacing: 1.0 * u);
-    _draw(canvas, 'CRYPTDROP // SECURE TERMINAL', X(48), Y(16), topStyle);
-    final rightText = 'v$kCdVersion · DESKTOP · E2EE';
-    final rightStyle = _style(fontSize: 12.5 * u, color: theme.dim.withValues(alpha: 0.95), letterSpacing: 0.8 * u);
-    final rtp = _layout(rightText, rightStyle);
-    rtp.paint(canvas, Offset(X(1280 - 48) - rtp.width, Y(16)));
-    rtp.dispose();
+  void _paintFrame(Canvas canvas, Rect bounds, double Function(double) X, double Function(double) Y) {
+    assets.frameLeft.paint(canvas, Offset(X(48), Y(16)));
+    assets.frameRight.paint(canvas, Offset(X(1232) - assets.frameRight.width, Y(16)));
 
     // 顶部细线
     final linePaint = Paint()
@@ -810,27 +1202,60 @@ class _IntroPainter extends CustomPainter {
     canvas.drawRect(Rect.fromLTWH(X(48), Y(38), 1184 * u, 1.2 * u), linePaint);
 
     // 底部细线
-    final bottomLine = Paint()..color = theme.primary.withValues(alpha: 0.28);
-    canvas.drawRect(Rect.fromLTWH(X(48), Y(674), 1184 * u, 1.0 * u), bottomLine);
+    canvas.drawRect(Rect.fromLTWH(X(48), Y(674), 1184 * u, 1.0 * u), Paint()..color = theme.primary.withValues(alpha: 0.28));
+
+    // 四角 HUD 角标
+    final bracket = Paint()
+      ..color = theme.primary.withValues(alpha: 0.48)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6 * u
+      ..strokeCap = StrokeCap.square;
+    const m = 26.0;
+    const len = 16.0;
+    final path = Path();
+    // 左上
+    path.moveTo(X(m), Y(m + len));
+    path.lineTo(X(m), Y(m));
+    path.lineTo(X(m + len), Y(m));
+    // 右上
+    path.moveTo(X(1280 - m - len), Y(m));
+    path.lineTo(X(1280 - m), Y(m));
+    path.lineTo(X(1280 - m), Y(m + len));
+    // 左下
+    path.moveTo(X(m), Y(720 - m - len));
+    path.lineTo(X(m), Y(720 - m));
+    path.lineTo(X(m + len), Y(720 - m));
+    // 右下
+    path.moveTo(X(1280 - m - len), Y(720 - m));
+    path.lineTo(X(1280 - m), Y(720 - m));
+    path.lineTo(X(1280 - m), Y(720 - m - len));
+    canvas.drawPath(path, bracket);
   }
 
   // ---- ASCII banner ----
 
-  void _paintBanner(Canvas canvas, double Function(double) X, double Function(double) Y) {
+  void _paintBanner(Canvas canvas, Rect bounds, double Function(double) X, double Function(double) Y, double tNorm) {
     final art = assets.banner;
-    final sweep = ((_t - totalMs * 0.09) / (totalMs * 0.27)).clamp(0.0, 1.0);
+    final sweep = ((tNorm - 0.09) / 0.27).clamp(0.0, 1.0);
     final sweeping = sweep > 0 && sweep < 1;
     final glitch = _glitchAmount();
     final centerX = X(640);
     final top = Y(52);
     final bucket = (_t / 45).floor();
     final scrambleStyle = _style(
-      fontSize: art.fontSize,
+      fontSize: art.fontSize * 0.92,
       color: theme.accent,
       weight: FontWeight.w700,
       height: 1.0,
-      shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.75), blurRadius: art.fontSize * 0.5)],
+      shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.6), blurRadius: art.fontSize * 0.35)],
     );
+
+    // 解码完成后的高光扫过
+    double? glint;
+    if (!sweeping && sweep >= 1) {
+      final g = (tNorm - 0.40) / 0.11;
+      if (g > 0 && g < 1) glint = g;
+    }
 
     for (var i = 0; i < art.rows.length; i++) {
       final row = art.rows[i];
@@ -843,6 +1268,15 @@ class _IntroPainter extends CustomPainter {
         }
       }
       final left = centerX - row.width / 2 + dx;
+      final clipTop = rowTop - art.fontSize * 0.25;
+      final clipH = art.lineH + art.fontSize * 0.5;
+
+      // 故障色散：红/青双影错位
+      if (glitch > 0.04) {
+        final off = (2.0 + 2.8 * glitch) * u * glitch;
+        _paintTinted(canvas, row.bright, Offset(left - off, rowTop), theme.accent.withValues(alpha: 0.55 * glitch), bounds);
+        _paintTinted(canvas, row.bright, Offset(left + off, rowTop), theme.primary.withValues(alpha: 0.45 * glitch), bounds);
+      }
 
       // 暗色底稿（未解密时也保留字符画轮廓）
       row.dim.paint(canvas, Offset(left, rowTop));
@@ -850,48 +1284,67 @@ class _IntroPainter extends CustomPainter {
       if (sweep <= 0) continue;
       if (!sweeping) {
         row.bright.paint(canvas, Offset(left, rowTop));
+        if (glint != null) {
+          final bandCenter = centerX + (-1.15 + 2.3 * glint) * 380 * u;
+          final bandW = 104 * u;
+          final k = math.sin(math.pi * glint);
+          canvas.save();
+          canvas.clipRect(Rect.fromLTWH(bandCenter - bandW / 2, clipTop, bandW, clipH));
+          _paintTinted(canvas, row.bright, Offset(left, rowTop), Colors.white.withValues(alpha: 0.60 * k), bounds);
+          canvas.restore();
+        }
         continue;
       }
 
       final cutCols = sweep * (row.cols + 16) - i * 0.55;
       if (cutCols <= 0) continue;
+      final charW = row.width / row.cols;
       final cutFraction = (cutCols / row.cols).clamp(0.0, 1.0);
       final revealWidth = row.width * cutFraction;
       if (revealWidth > 0) {
         canvas.save();
-        canvas.clipRect(Rect.fromLTWH(left, rowTop - art.fontSize * 0.2, revealWidth, art.lineH + art.fontSize * 0.4));
+        canvas.clipRect(Rect.fromLTWH(left, clipTop, revealWidth, clipH));
         row.bright.paint(canvas, Offset(left, rowTop));
         canvas.restore();
       }
       if (cutFraction < 1) {
-        // 解密扫描带：亮色随机噪声，向右推进
-        final band = row.width * 0.11;
-        canvas.save();
-        canvas.clipRect(Rect.fromLTWH(left + revealWidth, rowTop - art.fontSize * 0.2, band, art.lineH + art.fontSize * 0.4));
-        row.bright.paint(canvas, Offset(left, rowTop));
-        final startCol = cutCols.floor();
+        // 解密扫描带：按字符格对齐的随机噪声 + 亮色游标，向右推进
+        final startCol = cutCols.floor().clamp(0, row.cols);
         final endCol = math.min(row.cols, startCol + 7);
-        final buf = StringBuffer();
-        for (var c = math.max(0, startCol); c < endCol; c++) {
-          final hash = (i * 73856093) ^ (c * 19349663) ^ (bucket * 83492791);
-          buf.write(_scrambleChars[hash.abs() % _scrambleChars.length]);
+        if (endCol > startCol) {
+          final bandX = left + startCol * charW;
+          final bandW = (endCol - startCol) * charW;
+          final buf = StringBuffer();
+          for (var c = startCol; c < endCol; c++) {
+            final hash = (i * 73856093) ^ (c * 19349663) ^ (bucket * 83492791);
+            buf.write(_scrambleChars[hash.abs() % _scrambleChars.length]);
+          }
+          canvas.save();
+          canvas.clipRect(Rect.fromLTWH(bandX, clipTop, bandW + 2 * u, clipH));
+          _draw(canvas, buf.toString(), bandX, rowTop, scrambleStyle);
+          canvas.restore();
+          canvas.drawRect(
+            Rect.fromLTWH(bandX - 1.2 * u, clipTop, 1.6 * u, clipH),
+            Paint()..color = theme.accent.withValues(alpha: 0.85),
+          );
         }
-        if (buf.isNotEmpty) {
-          _draw(canvas, buf.toString(), left + revealWidth, rowTop, scrambleStyle);
-        }
-        canvas.restore();
       }
     }
   }
 
   // ---- tagline ----
 
-  void _paintTagline(Canvas canvas, double Function(double) X, double Function(double) Y) {
+  void _paintTagline(Canvas canvas, double Function(double) X, double Function(double) Y, double tNorm) {
     const text = '端到端加密  ·  点对点极速传输   //   E2E ENCRYPTED P2P FILE TRANSFER';
     final start = totalMs * 0.235;
     final dur = totalMs * 0.16;
     if (_t < start) return;
     final p = ((_t - start) / dur).clamp(0.0, 1.0);
+    final centerX = X(640);
+    if (p >= 1) {
+      assets.tagline.paint(canvas, Offset(centerX - assets.tagline.width / 2, Y(424)));
+      return;
+    }
     final n = (text.length * p).floor().clamp(0, text.length);
     final shown = text.substring(0, n);
     final style = _style(
@@ -902,16 +1355,15 @@ class _IntroPainter extends CustomPainter {
       shadows: <Shadow>[Shadow(color: theme.primary.withValues(alpha: 0.28), blurRadius: 8 * u)],
     );
     final tp = _layout(shown, style);
-    final centerX = X(640);
     tp.paint(canvas, Offset(centerX - tp.width / 2, Y(424)));
-    var endX = centerX + tp.width / 2;
+    final endX = centerX + tp.width / 2;
     tp.dispose();
-    if (p < 1 && ((_t / 400).floor().isEven)) {
+    if ((_t / 400).floor().isEven) {
       _draw(canvas, '▌', endX + 3 * u, Y(424), style.copyWith(color: theme.accent));
     }
   }
 
-  void _paintDivider(Canvas canvas, double Function(double) X, double Function(double) Y) {
+  void _paintDivider(Canvas canvas, double Function(double) X, double Function(double) Y, double tNorm) {
     final start = totalMs * 0.27;
     final p = ((_t - start) / (totalMs * 0.12)).clamp(0.0, 1.0);
     if (p <= 0) return;
@@ -933,45 +1385,47 @@ class _IntroPainter extends CustomPainter {
 
   // ---- boot log ----
 
-  void _paintBootLog(Canvas canvas, double Function(double) X, double Function(double) Y) {
-    final logStart = totalMs * 0.32;
-    final lineStep = totalMs * 0.052;
-    final lineDur = totalMs * 0.10;
+  void _paintBootLog(Canvas canvas, double Function(double) X, double Function(double) Y, double tNorm) {
+    final logStart = totalMs * 0.30;
+    final lineStep = totalMs * 0.045;
+    final lineDur = totalMs * 0.085;
     if (_t < logStart) return;
     final left = X(640) - 292 * u;
-    final prefixStyle = _style(
-      fontSize: 14.0 * u,
-      color: theme.accent,
-      weight: FontWeight.w700,
-      shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.45), blurRadius: 6 * u)],
-    );
-    final bodyStyle = _style(fontSize: 14.0 * u, color: theme.primary.withValues(alpha: 0.84));
+    final prefix = assets.bootPrefix;
     final cursorStyle = _style(fontSize: 14.0 * u, color: theme.accent, weight: FontWeight.w700);
     const prefixLen = 8;
-    for (var i = 0; i < _bootLines.length; i++) {
+    for (var i = 0; i < assets.bootLines.length; i++) {
       final lineStart = logStart + i * lineStep;
       if (_t < lineStart) break;
-      final line = _bootLines[i];
+      final line = assets.bootLines[i];
       final p = ((_t - lineStart) / lineDur).clamp(0.0, 1.0);
-      final reveal = (line.length * p).floor().clamp(0, line.length);
-      final y = Y(470) + i * 22.5 * u;
+      final y = Y(466) + i * 21.0 * u;
       var x = left;
+      if (p >= 1) {
+        prefix.paint(canvas, Offset(x, y));
+        assets.bootBody[i].paint(canvas, Offset(x + prefix.width, y));
+        continue;
+      }
+      final reveal = (line.length * p).floor().clamp(0, line.length);
       if (reveal > 0) {
-        final prefixShown = line.substring(0, math.min(prefixLen, reveal));
-        final ptp = _layout(prefixShown, prefixStyle);
-        ptp.paint(canvas, Offset(x, y));
-        x += ptp.width;
-        ptp.dispose();
-        if (reveal > prefixLen) {
-          final restShown = line.substring(prefixLen, reveal);
-          final btp = _layout(restShown, bodyStyle);
-          btp.paint(canvas, Offset(x, y));
-          x += btp.width;
-          btp.dispose();
+        if (reveal >= prefixLen) {
+          prefix.paint(canvas, Offset(x, y));
+          x += prefix.width;
+          final rest = line.substring(prefixLen, reveal);
+          if (rest.isNotEmpty) {
+            final tp = _layout(rest, assets.bootBodyStyle);
+            tp.paint(canvas, Offset(x, y));
+            x += tp.width;
+            tp.dispose();
+          }
+        } else {
+          final ptp = _layout(line.substring(0, reveal), _style(fontSize: 14.0 * u, color: theme.accent, weight: FontWeight.w700));
+          ptp.paint(canvas, Offset(x, y));
+          x += ptp.width;
+          ptp.dispose();
         }
       }
-      final typing = p < 1;
-      if (typing && ((_t / 260).floor().isEven)) {
+      if ((_t / 240).floor().isEven) {
         _draw(canvas, '█', x + 2 * u, y, cursorStyle);
       }
     }
@@ -979,7 +1433,7 @@ class _IntroPainter extends CustomPainter {
 
   // ---- progress bar ----
 
-  void _paintProgress(Canvas canvas, double Function(double) X, double Function(double) Y) {
+  void _paintProgress(Canvas canvas, double Function(double) X, double Function(double) Y, double tNorm) {
     final progStart = totalMs * 0.56;
     final progDur = totalMs * 0.25;
     if (_t < progStart) return;
@@ -994,39 +1448,61 @@ class _IntroPainter extends CustomPainter {
       fontSize: 16.5 * u,
       color: theme.accent,
       weight: FontWeight.w700,
-      shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.6), blurRadius: 7 * u)],
+      shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.55), blurRadius: 7 * u)],
     );
-    final styleEmpty = _style(fontSize: 16.5 * u, color: theme.primary.withValues(alpha: 0.22));
-    var x = left;
-    void piece(String s, TextStyle st) {
-      if (s.isEmpty) return;
-      final tp = _layout(s, st);
-      tp.paint(canvas, Offset(x, y));
-      x += tp.width;
-      tp.dispose();
-    }
+    final styleEmpty = _style(fontSize: 16.5 * u, color: theme.primary.withValues(alpha: 0.30));
 
-    piece('[', styleBase);
-    piece('█' * filled, styleFill);
-    piece('░' * (cells - filled), styleEmpty);
-    piece(']', styleBase);
-    final pct = (eased * 100).round().toString().padLeft(3, ' ');
-    piece('  $pct%', styleBase.copyWith(color: p >= 1 ? theme.accent : theme.primary.withValues(alpha: 0.88)));
-    if (p < 1 && ((_t / 300).floor().isEven)) {
-      _draw(canvas, '▌', x + 4 * u, y, styleFill);
+    assets.barOpen.paint(canvas, Offset(left, y));
+    final barLeft = left + assets.barOpen.width;
+    final cellW = assets.barCell.width;
+    var filledWidth = 0.0;
+    if (filled > 0) {
+      final fillTp = _layout('█' * filled, styleFill);
+      fillTp.paint(canvas, Offset(barLeft, y));
+      filledWidth = fillTp.width;
+      fillTp.dispose();
+      if (p < 1) {
+        // 已填充段内流动的高光
+        canvas.save();
+        canvas.clipRect(Rect.fromLTWH(barLeft, y, filledWidth, 21 * u));
+        final sx = barLeft + (((_t - progStart) / 1000.0) % 1.0) * (filledWidth + 80 * u) - 80 * u;
+        final band = Rect.fromLTWH(sx, y - 2 * u, 56 * u, 25 * u);
+        canvas.drawRect(
+          band,
+          Paint()
+            ..shader = LinearGradient(
+              colors: <Color>[
+                Colors.white.withValues(alpha: 0.0),
+                Colors.white.withValues(alpha: 0.34),
+                Colors.white.withValues(alpha: 0.0),
+              ],
+            ).createShader(band),
+        );
+        canvas.restore();
+      }
     }
+    final empty = cells - filled;
+    if (empty > 0) {
+      final etp = _layout('░' * empty, styleEmpty);
+      etp.paint(canvas, Offset(barLeft + filledWidth, y));
+      etp.dispose();
+    }
+    assets.barClose.paint(canvas, Offset(barLeft + filled * cellW, y));
+    final pct = (eased * 100).round().toString().padLeft(3, ' ');
+    final xPct = barLeft + assets.barClose.width + cells * cellW;
+    _draw(canvas, '  $pct%', xPct, y, styleBase.copyWith(color: p >= 1 ? theme.accent : theme.primary.withValues(alpha: 0.88)));
   }
 
   // ---- ready status ----
 
-  void _paintStatus(Canvas canvas, double Function(double) X, double Function(double) Y) {
+  void _paintStatus(Canvas canvas, Rect bounds, double Function(double) X, double Function(double) Y, double tNorm) {
     final readyAt = totalMs * 0.81;
     final left = X(640) - 292 * u;
     final y = Y(620);
     if (_t < readyAt) {
       final progStart = totalMs * 0.56;
       if (_t < progStart) return;
-      final dots = '.${'.' * (((_t / 240).floor()) % 3)}';
+      final dots = '...'.substring(0, ((_t / 240).floor()) % 4);
       _draw(
         canvas,
         '>> 正在建立安全通道$dots',
@@ -1037,52 +1513,53 @@ class _IntroPainter extends CustomPainter {
       return;
     }
     final since = _t - readyAt;
-    final jitter = since < 160 ? ((since / 16).floor() % 2 == 0 ? 3.0 * u : -2.0 * u) : 0.0;
+    final flash = since < 170 ? 1 - since / 170 : 0.0;
+    final jitter = since < 190 ? (((since / 16).floor() % 2 == 0) ? 3.0 * u : -2.2 * u) : 0.0;
     final style = _style(
-      fontSize: 16.0 * u,
+      fontSize: 19.0 * u,
       color: theme.accent,
-      weight: FontWeight.w700,
-      letterSpacing: 1.2 * u,
-      shadows: <Shadow>[Shadow(color: theme.accent.withValues(alpha: 0.6), blurRadius: 8 * u)],
+      weight: FontWeight.w800,
+      letterSpacing: 1.5 * u,
+      shadows: <Shadow>[
+        Shadow(color: theme.accent.withValues(alpha: 0.65), blurRadius: 10 * u),
+        Shadow(color: theme.accent.withValues(alpha: 0.28), blurRadius: 22 * u),
+      ],
     );
-    final text = '>> ACCESS GRANTED';
-    _draw(canvas, text, left + jitter, y, style);
-    final wtp = _layout(text, style);
-    final tailX = left + wtp.width + 6 * u;
-    wtp.dispose();
-    final tailStyle = _style(fontSize: 13.5 * u, color: theme.primary.withValues(alpha: 0.75));
-    final tailTp = _layout('· 正在进入 CryptDrop', tailStyle);
-    tailTp.paint(canvas, Offset(tailX, y + 1.5 * u));
-    final tailEnd = tailX + tailTp.width;
-    tailTp.dispose();
-    if ((_t / 300).floor().isEven) {
-      _draw(canvas, '█', tailEnd + 4 * u, y + 1.5 * u, style.copyWith(fontSize: 13.5 * u));
+    const text = '>> ACCESS GRANTED';
+    final tp = _layout(text, style);
+    final badgeLeft = left - 10 * u + jitter;
+    final badgeTop = y - 7.5 * u;
+    final badgeW = tp.width + 26 * u;
+    final badgeH = 34 * u;
+    final rrect = RRect.fromRectAndRadius(Rect.fromLTWH(badgeLeft, badgeTop, badgeW, badgeH), Radius.circular(7 * u));
+    canvas.drawRRect(rrect, Paint()..color = theme.accent.withValues(alpha: 0.10 + 0.20 * flash));
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2 * u
+        ..color = theme.accent.withValues(alpha: 0.55 + 0.40 * flash),
+    );
+    tp.paint(canvas, Offset(badgeLeft + 13 * u, y));
+    if (flash > 0.02) {
+      _paintTinted(canvas, tp, Offset(badgeLeft + 13 * u, y), Colors.white.withValues(alpha: 0.75 * flash), bounds);
     }
+    tp.dispose();
+    final tailStyle = _style(fontSize: 13.5 * u, color: theme.primary.withValues(alpha: 0.78));
+    final tailX = badgeLeft + badgeW + 10 * u;
+    final tailTp = _layout('· 正在进入 CryptDrop', tailStyle);
+    tailTp.paint(canvas, Offset(tailX, y + 4 * u));
+    if ((_t / 300).floor().isEven) {
+      _draw(canvas, '█', tailX + tailTp.width + 4 * u, y + 4 * u, style.copyWith(fontSize: 14.5 * u));
+    }
+    tailTp.dispose();
   }
 
   // ---- bottom hints / theme name ----
 
   void _paintBottomBar(Canvas canvas, double Function(double) X, double Function(double) Y) {
-    final hintStyle = _style(fontSize: 12.0 * u, color: theme.primary.withValues(alpha: 0.52));
-    _draw(
-      canvas,
-      '[T / ← →] 切换主题   [1-7] 直选主题   [R] 随机主题   [ENTER] 跳过',
-      X(48),
-      Y(687),
-      hintStyle,
-    );
-    final current = CdIntroTheme.all[themeIndex];
-    final themeText = 'THEME ${(themeIndex + 1).toString().padLeft(2, '0')}/${CdIntroTheme.all.length} · ${current.nameEn} · ${current.nameZh}';
-    final themeStyle = _style(
-      fontSize: 12.5 * u,
-      color: themeFlash > 0.05 ? current.accent : current.primary.withValues(alpha: 0.92),
-      weight: FontWeight.w700,
-      letterSpacing: 0.8 * u,
-      shadows: <Shadow>[Shadow(color: current.primary.withValues(alpha: 0.45), blurRadius: 6 * u)],
-    );
-    final tp = _layout(themeText, themeStyle);
-    tp.paint(canvas, Offset(X(1280 - 48) - tp.width, Y(687)));
-    tp.dispose();
+    assets.hint.paint(canvas, Offset(X(48), Y(687)));
+    assets.themeLabel.paint(canvas, Offset(X(1232) - assets.themeLabel.width, Y(687)));
   }
 
   // ---- CRT overlays ----
@@ -1091,14 +1568,14 @@ class _IntroPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // 扫描线
-    final scan = Paint()..color = Colors.black.withValues(alpha: 0.10);
+    // 扫描线（收敛一点，避免把小字压糊）
+    final scan = Paint()..color = Colors.black.withValues(alpha: 0.065);
     final step = math.max(2.0, 3.0 * u);
     for (var y = 0.0; y < h; y += step) {
       canvas.drawRect(Rect.fromLTWH(0, y, w, 1), scan);
     }
     // 移动扫描亮带
-    final bandY = ((_t / (totalMs * 1.0)) * 1.4 - 0.2) * h;
+    final bandY = ((_t / totalMs) * 1.4 - 0.2) * h;
     final band = Rect.fromLTWH(0, bandY, w, 90 * u);
     canvas.drawRect(
       band,
@@ -1118,15 +1595,24 @@ class _IntroPainter extends CustomPainter {
       ..shader = RadialGradient(
         colors: <Color>[
           Colors.transparent,
-          Colors.black.withValues(alpha: 0.30),
-          Colors.black.withValues(alpha: 0.62),
+          Colors.black.withValues(alpha: 0.24),
+          Colors.black.withValues(alpha: 0.54),
         ],
-        stops: const <double>[0.55, 0.85, 1.0],
+        stops: const <double>[0.58, 0.86, 1.0],
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, vignette);
+    // 上下边缘微亮（屏幕玻璃反光）
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, 1.5 * u),
+      Paint()..color = theme.primary.withValues(alpha: 0.10),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, h - 1.5 * u, w, 1.5 * u),
+      Paint()..color = theme.primary.withValues(alpha: 0.08),
+    );
     // 轻微闪烁
-    final flicker = 0.012 + 0.012 * math.sin(_t * 0.045) + 0.006 * math.sin(_t * 0.31);
-    canvas.drawRect(Offset.zero & size, Paint()..color = theme.primary.withValues(alpha: flicker.clamp(0.0, 0.03)));
+    final flicker = 0.010 + 0.010 * math.sin(_t * 0.045) + 0.005 * math.sin(_t * 0.31);
+    canvas.drawRect(Offset.zero & size, Paint()..color = theme.primary.withValues(alpha: flicker.clamp(0.0, 0.028)));
 
     if (power < 1) {
       final lineW = w * Curves.easeOutCubic.transform(power);
@@ -1141,6 +1627,13 @@ class _IntroPainter extends CustomPainter {
           ..color = theme.primary.withValues(alpha: 0.18 * alpha)
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, 8 * u),
       );
+      // 开机瞬间的白闪
+      if (power < 0.28) {
+        canvas.drawRect(
+          Rect.fromLTWH((w - lineW) / 2, h / 2 - 2.5 * u, lineW, 5 * u),
+          Paint()..color = Colors.white.withValues(alpha: 0.6 * (1 - power / 0.28)),
+        );
+      }
     }
   }
 

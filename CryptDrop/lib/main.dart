@@ -15,6 +15,7 @@ import 'transport/mqtt_signaling.dart';
 import 'transport/transfer.dart';
 import 'ui/app_strings.dart';
 import 'ui/app_theme.dart';
+import 'ui/cd_icons.dart';
 import 'ui/chrome.dart';
 import 'ui/terminal_intro.dart';
 
@@ -105,6 +106,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   );
   final List<String> _logs = [];
   bool _busy = false;
+  bool _advancedOpen = false;
   bool _acceptDialogShown = false;
   String? _selectedFile;
   int? _selectedFileSize;
@@ -677,7 +679,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               Container(
                 padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.14), shape: BoxShape.circle),
-                child: Icon(Icons.file_download_outlined, color: cs.primary, size: 20),
+                child: CdIcon(CdGlyph.receive, color: cs.primary, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -737,7 +739,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           contentPadding: const EdgeInsets.fromLTRB(24, 4, 24, 6),
           title: Row(
             children: <Widget>[
-              Icon(Icons.menu_book_rounded, color: cs.primary),
+              CdIcon(CdGlyph.book, color: cs.primary),
               const SizedBox(width: 10),
               Text(st.t('怎么用', 'How to Use'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             ],
@@ -868,13 +870,16 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 }
 
                 final btnW = compact ? double.infinity : 372.0;
+                final t = cdThemeOf(context);
                 return ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 620),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      reveal(0.0, CdLogoTitle(fontSize: compact ? 40 : 64), dy: 26),
-                      const SizedBox(height: 20),
+                      reveal(0.0, CdEmblemBadge(theme: t, size: compact ? 44 : 58), dy: 26),
+                      SizedBox(height: compact ? 14 : 20),
+                      reveal(0.06, CdLogoTitle(fontSize: compact ? 40 : 64), dy: 26),
+                      SizedBox(height: compact ? 14 : 20),
                       reveal(
                         0.22,
                         Padding(
@@ -896,7 +901,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         0.36,
                         CdActionButton(
                           label: s.t('传输文件', 'Transfer Files'),
-                          icon: Icons.upload_rounded,
+                          icon: CdGlyph.send,
                           kind: CdActionKind.primary,
                           width: btnW,
                           height: compact ? 60 : 66,
@@ -910,7 +915,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         0.48,
                         CdActionButton(
                           label: s.t('接收文件', 'Receive Files'),
-                          icon: Icons.download_rounded,
+                          icon: CdGlyph.receive,
                           kind: CdActionKind.outline,
                           width: btnW,
                           height: compact ? 58 : 62,
@@ -923,7 +928,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         0.60,
                         CdActionButton(
                           label: s.t('设置', 'Settings'),
-                          icon: Icons.tune_rounded,
+                          icon: CdGlyph.settings,
                           kind: CdActionKind.ghost,
                           width: compact ? btnW : 240,
                           height: 50,
@@ -961,7 +966,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   Widget _panelScaffold(
     BuildContext context, {
     required String title,
-    required IconData icon,
+    required CdGlyph icon,
     VoidCallback? onBack,
     required Widget child,
     double maxWidth = 680,
@@ -979,7 +984,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               Row(
                 children: <Widget>[
                   if (onBack != null)
-                    CdRoundButton(icon: Icons.arrow_back_rounded, tooltip: s.t('返回', 'Back'), onPressed: onBack)
+                    CdRoundButton(icon: CdGlyph.back, tooltip: s.t('返回', 'Back'), onPressed: onBack)
                   else
                     const SizedBox(width: 42, height: 42),
                   const SizedBox(width: 10),
@@ -988,10 +993,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     height: 36,
                     decoration: BoxDecoration(
                       color: cs.primary.withValues(alpha: 0.14),
-                      shape: BoxShape.circle,
+                      shape: cdSharpFrame(cdThemeOf(context)) ? BoxShape.rectangle : BoxShape.circle,
+                      borderRadius: cdSharpFrame(cdThemeOf(context)) ? BorderRadius.circular(cdThemeOf(context).controlRadius + 3) : null,
                       border: Border.all(color: cs.primary.withValues(alpha: 0.30)),
                     ),
-                    child: Icon(icon, size: 18, color: cs.primary),
+                    child: CdIcon(icon, size: 18, color: cs.primary),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -1018,19 +1024,24 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
   }
 
-  Widget _heroBadge(ColorScheme cs, IconData icon) {
+  Widget _heroBadge(ColorScheme cs, CdGlyph icon) {
+    final t = cdThemeOf(context);
+    final sharp = cdSharpFrame(t);
     return Container(
-      width: 78,
-      height: 78,
+      width: 84,
+      height: 84,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
+        shape: sharp ? BoxShape.rectangle : BoxShape.circle,
+        borderRadius: sharp ? BorderRadius.circular(t.cardRadius + 10) : null,
         gradient: RadialGradient(
           colors: <Color>[cs.primary.withValues(alpha: 0.28), cs.primary.withValues(alpha: 0.04)],
         ),
         border: Border.all(color: cs.primary.withValues(alpha: 0.55), width: 1.2),
-        boxShadow: <BoxShadow>[BoxShadow(color: cs.primary.withValues(alpha: 0.28), blurRadius: 30, spreadRadius: -4)],
+        boxShadow: <BoxShadow>[
+          if (t.id != 'mono') BoxShadow(color: cs.primary.withValues(alpha: 0.28), blurRadius: 30, spreadRadius: -4),
+        ],
       ),
-      child: Icon(icon, size: 34, color: cs.primary),
+      child: Center(child: CdIcon(icon, size: 38, color: cs.primary)),
     );
   }
 
@@ -1044,7 +1055,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     return _panelScaffold(
       context,
       title: s.t('传输文件', 'Transfer Files'),
-      icon: Icons.upload_rounded,
+      icon: CdGlyph.send,
       onBack: active && _busy ? null : _backHome,
       child: active ? _buildActiveBody(context, cs, quickMode: true) : _buildSendIdle(context, cs),
     );
@@ -1060,7 +1071,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              _heroBadge(cs, Icons.upload_file_rounded),
+              _heroBadge(cs, CdGlyph.send),
               const SizedBox(height: 22),
               Text(
                 s.t('选择一个文件，生成安全邀请码', 'Pick a file. Get a secure invite.'),
@@ -1079,7 +1090,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               const SizedBox(height: 26),
               CdActionButton(
                 label: s.t('选择文件', 'Choose File'),
-                icon: Icons.folder_open_rounded,
+                icon: CdGlyph.folder,
                 kind: CdActionKind.primary,
                 width: double.infinity,
                 height: 60,
@@ -1093,9 +1104,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 runSpacing: 8,
                 alignment: WrapAlignment.center,
                 children: <Widget>[
-                  CdPill(label: s.t('任意大小', 'Any size'), icon: Icons.all_inclusive_rounded),
-                  CdPill(label: s.t('SHA-256 校验', 'SHA-256 verified'), icon: Icons.verified_rounded),
-                  CdPill(label: s.t('局域网直连优先', 'LAN direct first'), icon: Icons.lan_rounded),
+                  CdPill(label: s.t('任意大小', 'Any size'), icon: CdGlyph.infinite),
+                  CdPill(label: s.t('SHA-256 校验', 'SHA-256 verified'), icon: CdGlyph.verified),
+                  CdPill(label: s.t('局域网直连优先', 'LAN direct first'), icon: CdGlyph.lan),
                 ],
               ),
             ],
@@ -1115,7 +1126,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     return _panelScaffold(
       context,
       title: s.t('接收文件', 'Receive Files'),
-      icon: Icons.download_rounded,
+      icon: CdGlyph.receive,
       onBack: active && _busy ? null : _backHome,
       child: active
           ? _buildActiveBody(context, cs, quickMode: true)
@@ -1132,7 +1143,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     return _panelScaffold(
       context,
       title: s.t('加密传输', 'Secure Transfer'),
-      icon: Icons.shield_rounded,
+      icon: CdGlyph.shield,
       onBack: _busy ? null : () => _resetAndGo(_CdPanel.settings),
       child: _buildActiveBody(context, cs),
     );
@@ -1177,7 +1188,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       children.add(
         CdActionButton(
           label: s.t('取消传输', 'Cancel Transfer'),
-          icon: Icons.stop_rounded,
+          icon: CdGlyph.stop,
           kind: CdActionKind.danger,
           width: double.infinity,
           height: 52,
@@ -1189,11 +1200,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           ? (_isSender ? s.t('再传一个文件', 'Send Another File') : s.t('再收一个文件', 'Receive Another File'))
           : s.t('返回设置', 'Back to Settings');
       final primaryIcon = quickMode
-          ? (_isSender ? Icons.upload_rounded : Icons.download_rounded)
-          : Icons.tune_rounded;
+          ? (_isSender ? CdGlyph.send : CdGlyph.receive)
+          : CdGlyph.settings;
       final backBtn = CdActionButton(
         label: s.t('返回首页', 'Back to Home'),
-        icon: Icons.home_outlined,
+        icon: CdGlyph.home,
         kind: CdActionKind.ghost,
         width: double.infinity,
         height: 52,
@@ -1319,7 +1330,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         children: <Widget>[
           Row(
             children: <Widget>[
-              Icon(Icons.qr_code_2_rounded, size: 16, color: cs.primary),
+              CdIcon(CdGlyph.qr, size: 16, color: cs.primary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -1329,7 +1340,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               ),
               TextButton.icon(
                 onPressed: () => _copy(invite, s.t('邀请码', 'invite code')),
-                icon: const Icon(Icons.copy_rounded, size: 15),
+                icon: const CdIcon(CdGlyph.copy, size: 15),
                 label: Text(s.t('复制', 'Copy')),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1422,7 +1433,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Icon(Icons.warning_amber_rounded, size: 15, color: cs.error),
+                  CdIcon(CdGlyph.warning, size: 15, color: cs.error),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -1464,12 +1475,12 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       _ => cs.primary,
     };
     final icon = switch (p.state) {
-      CdTransferState.success => Icons.verified_rounded,
-      CdTransferState.failed => Icons.error_outline_rounded,
-      CdTransferState.cancelled => Icons.cancel_outlined,
-      CdTransferState.transferring => Icons.swap_vert_rounded,
-      CdTransferState.verifying => Icons.fact_check_rounded,
-      _ => Icons.shield_rounded,
+      CdTransferState.success => CdGlyph.verified,
+      CdTransferState.failed => CdGlyph.error,
+      CdTransferState.cancelled => CdGlyph.cancel,
+      CdTransferState.transferring => CdGlyph.swap,
+      CdTransferState.verifying => CdGlyph.verifyDoc,
+      _ => CdGlyph.shield,
     };
     final headline = _stateHeadline(s, p);
     final showRate = p.speedBps > 0 && (p.state == CdTransferState.transferring || p.state == CdTransferState.verifying);
@@ -1492,7 +1503,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   color: stateColor.withValues(alpha: 0.14),
                   border: Border.all(color: stateColor.withValues(alpha: 0.42)),
                 ),
-                child: Icon(icon, size: 20, color: stateColor),
+                child: CdIcon(icon, size: 20, color: stateColor),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1536,7 +1547,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 padding: const EdgeInsets.only(top: 8),
                 child: Row(
                   children: <Widget>[
-                    Icon(Icons.insert_drive_file_outlined, size: 14, color: cs.onSurface.withValues(alpha: 0.55)),
+                    CdIcon(CdGlyph.file, size: 14, color: cs.onSurface.withValues(alpha: 0.55)),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -1594,7 +1605,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       ),
                     ),
                     CdRoundButton(
-                      icon: Icons.copy_rounded,
+                      icon: CdGlyph.copy,
                       tooltip: s.t('复制安全码', 'Copy safety code'),
                       size: 36,
                       onPressed: () => _copy(p.sas!, s.t('安全码', 'safety code')),
@@ -1622,7 +1633,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       child: Row(
         children: <Widget>[
-          Icon(Icons.check_circle_rounded, color: cs.primary, size: 18),
+          CdIcon(CdGlyph.checkCircle, color: cs.primary, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: SelectableText(
@@ -1631,7 +1642,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ),
           ),
           CdRoundButton(
-            icon: Icons.copy_rounded,
+            icon: CdGlyph.copy,
             tooltip: s.t('复制保存路径', 'Copy path'),
             size: 34,
             onPressed: () => _copy(_savedPath!, s.t('保存路径', 'save path')),
@@ -1652,7 +1663,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     return _panelScaffold(
       context,
       title: s.t('设置', 'Settings'),
-      icon: Icons.tune_rounded,
+      icon: CdGlyph.settings,
       onBack: _backHome,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1662,7 +1673,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                CdSectionTitle(s.t('主题', 'Theme'), icon: Icons.palette_outlined),
+                CdSectionTitle(s.t('主题', 'Theme'), icon: CdGlyph.palette),
                 const SizedBox(height: 12),
                 LayoutBuilder(
                   builder: (BuildContext context, BoxConstraints c) {
@@ -1691,7 +1702,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                CdSectionTitle(s.t('语言', 'Language'), icon: Icons.translate_rounded),
+                CdSectionTitle(s.t('语言', 'Language'), icon: CdGlyph.translate),
                 const SizedBox(height: 12),
                 Row(
                   children: <Widget>[
@@ -1725,9 +1736,14 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               child: ExpansionTile(
                 tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
                 childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-                iconColor: cs.primary,
-                collapsedIconColor: cs.primary.withValues(alpha: 0.7),
-                leading: Icon(Icons.tune_rounded, color: cs.primary, size: 20),
+                onExpansionChanged: (bool v) => setState(() => _advancedOpen = v),
+                trailing: AnimatedRotation(
+                  turns: _advancedOpen ? 0.5 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  child: CdIcon(CdGlyph.chevron, size: 20, color: cs.primary.withValues(alpha: 0.85)),
+                ),
+                leading: CdIcon(CdGlyph.settings, color: cs.primary, size: 20),
                 title: Text(
                   s.t('高级设置（手动模式）', 'Advanced (Manual Mode)'),
                   style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
@@ -1757,7 +1773,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
             child: Row(
               children: <Widget>[
-                Icon(Icons.help_outline_rounded, color: cs.primary, size: 19),
+                CdIcon(CdGlyph.help, color: cs.primary, size: 19),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -1767,7 +1783,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 ),
                 CdActionButton(
                   label: s.t('怎么用', 'How to Use'),
-                  icon: Icons.menu_book_rounded,
+                  icon: CdGlyph.book,
                   kind: CdActionKind.ghost,
                   height: 42,
                   fontSize: 13,
@@ -1823,11 +1839,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             obscureText: _obscurePassword,
             decoration: InputDecoration(
               labelText: s.t('共享口令（双方一致，建议 12 位以上）', 'Shared passphrase (same on both sides, 12+ chars recommended)'),
-              prefixIcon: const Icon(Icons.key_rounded),
+              prefixIcon: const CdIcon(CdGlyph.key),
               suffixIcon: IconButton(
                 tooltip: _obscurePassword ? s.t('显示口令', 'Show passphrase') : s.t('隐藏口令', 'Hide passphrase'),
                 onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                icon: CdIcon(_obscurePassword ? CdGlyph.eye : CdGlyph.eyeOff),
               ),
             ),
           ),
@@ -1839,19 +1855,19 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             enabled: !_busy,
             decoration: InputDecoration(
               labelText: s.t('预共享密钥（52 位 Base32）', 'Pre-shared key (52 Base32 chars)'),
-              prefixIcon: const Icon(Icons.vpn_key_rounded),
+              prefixIcon: const CdIcon(CdGlyph.keyPsk),
               suffixIcon: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   IconButton(
                     tooltip: s.t('复制密钥', 'Copy key'),
                     onPressed: _pskCtrl.text.isEmpty ? null : () => _copy(_pskCtrl.text.trim(), s.t('预共享密钥', 'pre-shared key')),
-                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    icon: const CdIcon(CdGlyph.copy, size: 18),
                   ),
                   IconButton(
                     tooltip: s.t('生成新密钥', 'Generate new key'),
                     onPressed: _busy ? null : () => setState(() => _pskCtrl.text = CdUtil.randomBase32(32)),
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
+                    icon: const CdIcon(CdGlyph.rotate, size: 20),
                   ),
                 ],
               ),
@@ -1886,12 +1902,12 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 ? s.t('已启用手动服务器（快速模式也会用它）；点右侧按钮可改回自动探测本机', 'Manual server enabled (also used by quick mode); tap the button to reset to auto')
                 : s.t('自动模式：电脑端点「传输文件」会自动启动本机信令服务器', 'Auto: Transfer Files starts the local signaling server automatically on desktop'),
             helperMaxLines: 2,
-            prefixIcon: const Icon(Icons.dns_outlined),
+            prefixIcon: const CdIcon(CdGlyph.server),
             suffixIcon: _manualServer
                 ? IconButton(
                     tooltip: s.t('改回自动（自动启动本机服务器）', 'Reset to auto (start local server)'),
                     onPressed: _busy ? null : _resetAutoServer,
-                    icon: const Icon(Icons.restart_alt_rounded),
+                    icon: const CdIcon(CdGlyph.rotate),
                   )
                 : null,
           ),
@@ -1908,20 +1924,20 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 decoration: InputDecoration(
                   labelText: s.t('6 位房间码', '6-digit room code'),
                   counterText: '',
-                  prefixIcon: const Icon(Icons.meeting_room_outlined),
+                  prefixIcon: const CdIcon(CdGlyph.door),
                 ),
                 inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]'))],
               ),
             ),
             const SizedBox(width: 8),
             CdRoundButton(
-              icon: Icons.shuffle_rounded,
+              icon: CdGlyph.shuffle,
               tooltip: s.t('随机房间码', 'Random room code'),
               onPressed: _busy ? null : () => setState(() => _roomCtrl.text = CdUtil.generateRoom()),
             ),
             const SizedBox(width: 6),
             CdRoundButton(
-              icon: Icons.copy_rounded,
+              icon: CdGlyph.copy,
               tooltip: s.t('复制房间码', 'Copy room code'),
               onPressed: () => _copy(CdUtil.normalizeRoom(_roomCtrl.text), s.t('房间码', 'room code')),
             ),
@@ -1933,7 +1949,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           enabled: !_busy,
           decoration: InputDecoration(
             labelText: s.t('设备名称（对端可见）', 'Device name (shown to peer)'),
-            prefixIcon: const Icon(Icons.devices_rounded),
+            prefixIcon: const CdIcon(CdGlyph.devices),
           ),
         ),
       ],
@@ -1956,7 +1972,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             Expanded(
               child: _ChoiceTile(
                 label: s.t('发送文件', 'Send Files'),
-                icon: Icons.upload_rounded,
+                icon: CdGlyph.send,
                 selected: _isSender,
                 onTap: _busy ? null : () => setState(() => _isSender = true),
               ),
@@ -1965,7 +1981,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             Expanded(
               child: _ChoiceTile(
                 label: s.t('接收文件', 'Receive Files'),
-                icon: Icons.download_rounded,
+                icon: CdGlyph.receive,
                 selected: !_isSender,
                 onTap: _busy ? null : () => setState(() => _isSender = false),
               ),
@@ -1976,7 +1992,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         if (_isSender)
           CdActionButton(
             label: selectedLabel,
-            icon: Icons.folder_open_rounded,
+            icon: CdGlyph.folder,
             kind: CdActionKind.ghost,
             width: double.infinity,
             height: 50,
@@ -1986,7 +2002,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         else if (Platform.isAndroid)
           CdActionButton(
             label: s.t('保存位置：系统「下载/CryptDrop」', 'Save to: Downloads/CryptDrop'),
-            icon: Icons.download_done_rounded,
+            icon: CdGlyph.save,
             kind: CdActionKind.ghost,
             width: double.infinity,
             height: 50,
@@ -1996,7 +2012,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         else
           CdActionButton(
             label: _saveDir == null ? s.t('保存位置：默认下载目录', 'Save to: default Downloads folder') : '${s.t('保存位置', 'Save to')}: $_saveDir',
-            icon: Icons.save_alt_rounded,
+            icon: CdGlyph.save,
             kind: CdActionKind.ghost,
             width: double.infinity,
             height: 50,
@@ -2006,7 +2022,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         const SizedBox(height: 14),
         CdActionButton(
           label: _busy ? s.t('传输进行中…', 'Transfer in progress…') : s.t('开始加密传输', 'Start Secure Transfer'),
-          icon: Icons.play_arrow_rounded,
+          icon: CdGlyph.play,
           kind: CdActionKind.primary,
           width: double.infinity,
           height: 52,
@@ -2027,7 +2043,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         children: <Widget>[
           CdSectionTitle(
             s.t('运行日志', 'Activity Log'),
-            icon: Icons.terminal_rounded,
+            icon: CdGlyph.terminal,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -2149,7 +2165,7 @@ class _ReceivePickerState extends State<_ReceivePicker> {
       children: <Widget>[
         Row(
           children: <Widget>[
-            Icon(Icons.wifi_find_rounded, size: 17, color: cs.primary),
+            CdIcon(CdGlyph.scan, size: 17, color: cs.primary),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -2160,7 +2176,7 @@ class _ReceivePickerState extends State<_ReceivePicker> {
             if (_starting)
               const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
             else if (_browser.listening)
-              CdPill(label: s.t('搜索中', 'Scanning'), icon: Icons.radar_rounded),
+              CdPill(label: s.t('搜索中', 'Scanning'), icon: CdGlyph.scan),
           ],
         ),
         const SizedBox(height: 10),
@@ -2177,7 +2193,7 @@ class _ReceivePickerState extends State<_ReceivePicker> {
             ),
             child: Row(
               children: <Widget>[
-                Icon(Icons.wifi_tethering_rounded, color: cs.primary.withValues(alpha: 0.7)),
+                CdIcon(CdGlyph.broadcast, color: cs.primary.withValues(alpha: 0.7), size: 24),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -2213,7 +2229,7 @@ class _ReceivePickerState extends State<_ReceivePicker> {
           ],
         ),
         const SizedBox(height: 16),
-        CdSectionTitle(s.t('异地 / 公网：粘贴对方邀请码', 'Remote / Internet: paste an invite code'), icon: Icons.link_rounded),
+        CdSectionTitle(s.t('异地 / 公网：粘贴对方邀请码', 'Remote / Internet: paste an invite code'), icon: CdGlyph.link),
         const SizedBox(height: 10),
         TextField(
           controller: _inviteCtrl,
@@ -2226,7 +2242,7 @@ class _ReceivePickerState extends State<_ReceivePicker> {
             hintText: 'CD3 8F3K2Q 7c1f9a20b3d4e5f6 wss://broker.emqx.io:8084/mqtt',
             errorText: _err,
             errorMaxLines: 3,
-            prefixIcon: const Icon(Icons.qr_code_rounded, size: 20),
+            prefixIcon: const CdIcon(CdGlyph.qr, size: 20),
           ),
           onChanged: (_) {
             if (_err != null) setState(() => _err = null);
@@ -2238,7 +2254,7 @@ class _ReceivePickerState extends State<_ReceivePicker> {
             Expanded(
               child: CdActionButton(
                 label: s.t('粘贴', 'Paste'),
-                icon: Icons.content_paste_rounded,
+                icon: CdGlyph.paste,
                 kind: CdActionKind.ghost,
                 height: 50,
                 fontSize: 14,
@@ -2250,7 +2266,7 @@ class _ReceivePickerState extends State<_ReceivePicker> {
               flex: 2,
               child: CdActionButton(
                 label: s.t('用邀请码连接', 'Connect with Invite'),
-                icon: Icons.link_rounded,
+                icon: CdGlyph.link,
                 kind: CdActionKind.primary,
                 height: 50,
                 fontSize: 14.5,
@@ -2304,7 +2320,7 @@ class _ReceivePickerState extends State<_ReceivePicker> {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: cs.primary.withValues(alpha: 0.14)),
-                  child: Icon(Icons.send_rounded, size: 17, color: cs.primary),
+                  child: CdIcon(CdGlyph.send, size: 17, color: cs.primary),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -2323,7 +2339,7 @@ class _ReceivePickerState extends State<_ReceivePicker> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                CdPill(label: s.t('接收', 'Receive'), icon: Icons.arrow_forward_rounded, filled: true),
+                CdPill(label: s.t('接收', 'Receive'), icon: CdGlyph.forward, filled: true),
               ],
             ),
           ),
@@ -2368,22 +2384,22 @@ class _ThemeSwatchState extends State<_ThemeSwatch> {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
           width: widget.width,
-          padding: const EdgeInsets.all(11),
+          padding: const EdgeInsets.fromLTRB(11, 10, 11, 11),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: <Color>[
-                Color.lerp(t.bg, t.primary, sel ? 0.24 : (hov ? 0.14 : 0.08))!,
+                Color.lerp(t.bg, t.primary, sel ? 0.20 : (hov ? 0.12 : 0.07))!,
                 t.bg,
               ],
             ),
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(t.cardRadius + 4),
             border: Border.all(
               color: t.primary.withValues(alpha: sel ? 0.95 : (hov ? 0.55 : 0.22)),
               width: sel ? 1.6 : 1,
             ),
-            boxShadow: sel
+            boxShadow: sel && t.id != 'mono'
                 ? <BoxShadow>[BoxShadow(color: t.primary.withValues(alpha: 0.34), blurRadius: 20, spreadRadius: -4)]
                 : const <BoxShadow>[],
           ),
@@ -2392,24 +2408,41 @@ class _ThemeSwatchState extends State<_ThemeSwatch> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(colors: <Color>[t.primary, t.accent]),
-                      boxShadow: <BoxShadow>[BoxShadow(color: t.primary.withValues(alpha: 0.6), blurRadius: 10)],
-                    ),
+                  // 主题徽记：每个主题专属图形，按该主题的图标笔触绘制
+                  SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: Center(child: CdEmblem(theme: t, size: 30)),
                   ),
                   const Spacer(),
-                  Icon(
-                    sel ? Icons.check_circle_rounded : Icons.circle_outlined,
+                  CdIcon(
+                    sel ? CdGlyph.checkCircle : CdGlyph.circle,
                     size: sel ? 17 : 15,
-                    color: t.primary.withValues(alpha: sel ? 1 : 0.35),
+                    theme: t,
+                    color: t.primary.withValues(alpha: sel ? 1 : 0.40),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
+              // 该主题下常用图标的真实画法预览（不同主题长得不一样）
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: t.bg.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(t.controlRadius),
+                  border: Border.all(color: t.primary.withValues(alpha: 0.14)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    CdIcon(CdGlyph.send, size: 16, theme: t, color: t.primary),
+                    CdIcon(CdGlyph.receive, size: 16, theme: t, color: t.primary),
+                    CdIcon(CdGlyph.settings, size: 16, theme: t, color: t.primary),
+                    CdIcon(CdGlyph.shield, size: 16, theme: t, color: t.primary),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 9),
               Text(
                 t.nameZh,
                 maxLines: 1,
@@ -2442,7 +2475,7 @@ class _ChoiceTile extends StatefulWidget {
 
   final String label;
   final String? sub;
-  final IconData? icon;
+  final CdGlyph? icon;
   final bool selected;
   final VoidCallback? onTap;
 
@@ -2488,12 +2521,12 @@ class _ChoiceTileState extends State<_ChoiceTile> {
               if (sel)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: Icon(Icons.check_circle_rounded, size: 16, color: cs.primary),
+                  child: CdIcon(CdGlyph.checkCircle, size: 16, color: cs.primary),
                 )
               else if (widget.icon != null)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: Icon(widget.icon, size: 16, color: cs.primary.withValues(alpha: 0.75)),
+                  child: CdIcon(widget.icon!, size: 16, color: cs.primary.withValues(alpha: 0.75)),
                 ),
               Flexible(
                 child: Text(
